@@ -17,6 +17,7 @@ import {
   patients,
   communications,
   locations,
+  teleAdviceConsents,
 } from "@openpims/db";
 import { rateLimit } from "@/lib/rate-limit";
 import { dateInputTimeUtcInstant } from "@/lib/date-input";
@@ -51,6 +52,17 @@ import {
   preflightOnlineBookingAppointmentNote,
   previsitIntakeInput,
 } from "@/lib/booking/previsit-intake";
+import {
+  isOutOfStateClient,
+  isTeleAdviceType,
+  licensureSettings,
+  normalizeUsState,
+  stateListLabel,
+  teleAdviceConsentText,
+  teleAdviceDisclaimer,
+  TELE_ADVICE_CONSENT_VERSION,
+  usStateName,
+} from "@/lib/telehealth/tele-advice";
 import {
   listActiveAppointmentLocations,
   resolveAppointmentLocation,
@@ -159,6 +171,7 @@ async function getLivePage(db: any, slug: string) {
         phone: practices.phone,
         email: practices.email,
         timezone: practices.timezone,
+        settings: practices.settings,
         subscriptionTier: practices.subscriptionTier,
         billingStatus: practices.billingStatus,
         trialEndsAt: practices.trialEndsAt,
@@ -343,6 +356,11 @@ export const bookingRouter = createRouter({
       );
       if (bookingLocations.length === 0) throw pageNotFound();
 
+      const licensure = licensureSettings(practice.settings);
+      const teleAdviceTypeIds = types
+        .map((type: { id: string }) => type.id)
+        .filter((id: string) => isTeleAdviceType(licensure, id));
+
       return {
         practice: {
           name: practice.name,
@@ -352,6 +370,20 @@ export const bookingRouter = createRouter({
           email: practice.email,
           timezone: practice.timezone,
         },
+        // Education-only sessions offered on this page, with the wording the
+        // owner must agree to before requesting one.
+        teleAdvice:
+          teleAdviceTypeIds.length > 0
+            ? {
+                typeIds: teleAdviceTypeIds,
+                licensedStates: licensure.licensedStates,
+                disclaimer: teleAdviceDisclaimer({
+                  practiceName: practice.name,
+                  licensedStates: licensure.licensedStates,
+                }),
+                consentVersion: TELE_ADVICE_CONSENT_VERSION,
+              }
+            : null,
         welcomeText: config.welcomeText,
         accentColor: config.accentColor,
         allowNewClients: config.allowNewClients,
@@ -483,6 +515,14 @@ export const bookingRouter = createRouter({
         pet: petInput,
         reason: z.string().trim().min(1).max(BOOKING_REASON_MAX_LENGTH),
         intake: previsitIntakeInput.optional(),
+        /**
+         * Tele-advice requests only: the owner's state, and their agreement
+         * to the education-only consent shown for that version.
+         */
+        ownerState: z.string().trim().max(32).optional(),
+        teleAdviceConsent: z
+          .object({ accepted: z.literal(true), version: z.string().max(32) })
+          .optional(),
         /** Honeypot — humans never fill this; bots do. */
         website: z.string().max(255).optional(),
       }),
@@ -588,6 +628,30 @@ export const bookingRouter = createRouter({
       }
       const typeId = type.id;
       const durationMinutes = type.durationMinutes;
+
+      // Education-only sessions can come from any state, so they need the
+      // owner's state and their agreement to the current consent wording.
+      const licensure = licensureSettings(practice.settings);
+      const teleAdvice = isTeleAdviceType(licensure, typeId);
+      const ownerState = teleAdvice ? normalizeUsState(input.ownerState) : null;
+      if (teleAdvice) {
+        if (!ownerState) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "Please choose the state you live in.",
+          });
+        }
+        if (
+          !input.teleAdviceConsent?.accepted ||
+          input.teleAdviceConsent.version !== TELE_ADVICE_CONSENT_VERSION
+        ) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message:
+              "Please read and agree to the tele-advice terms. If the page was open for a while, refresh it first.",
+          });
+        }
+      }
 
       // The requested slot must sit inside the page's hours, lead time, and
       // booking window for that calendar date.
@@ -707,6 +771,7 @@ export const bookingRouter = createRouter({
             lastName: input.contact.lastName,
             email: input.contact.email,
             phone: input.contact.phone || null,
+            state: ownerState,
             preferredContactMethod: "email",
             accessToken: null,
           })
@@ -771,6 +836,45 @@ export const bookingRouter = createRouter({
         "booking.book",
       );
 
+      let teleAdviceStaffLine: string | null = null;
+      if (teleAdvice && ownerState) {
+        // An existing client with no state on file gets the one they gave;
+        // a state already on file is left for staff to review.
+        if (!isNewClient) {
+          await ctx.db
+            .update(clients)
+            .set({ state: ownerState })
+            .where(
+              and(
+                eq(clients.id, clientId),
+                eq(clients.practiceId, practice.id),
+                sql`coalesce(btrim(${clients.state}), '') = ''`,
+              ),
+            );
+        }
+        await ctx.db.insert(teleAdviceConsents).values({
+          practiceId: practice.id,
+          clientId,
+          appointmentId: appt!.id,
+          ownerState,
+          consentVersion: TELE_ADVICE_CONSENT_VERSION,
+          consentText: teleAdviceConsentText(ownerState),
+          disclaimerText: teleAdviceDisclaimer({
+            practiceName: practice.name,
+            licensedStates: licensure.licensedStates,
+          }),
+          source: "booking_page",
+          ipAddress: ctx.ip ? String(ctx.ip).slice(0, 64) : null,
+        });
+        const outOfState = isOutOfStateClient(licensure, ownerState);
+        teleAdviceStaffLine =
+          `Tele-advice (education only). Owner is in ${usStateName(ownerState)}` +
+          (outOfState
+            ? ` (out of state: general education only, no exam, diagnosis, treatment or pet-specific advice; licensed in ${stateListLabel(licensure.licensedStates)}).`
+            : ".") +
+          " Owner agreed to the tele-advice terms.";
+      }
+
       // Surface the request in the communications inbox so the front desk
       // sees it alongside portal requests and messages.
       const requestSubject = `New appointment request for ${petName}`;
@@ -802,7 +906,9 @@ export const bookingRouter = createRouter({
       });
       await queueInboxAlert(ctx, practice.id, {
         subject: requestSubject,
-        content: `${staffClientLine}\n${requestContent}`,
+        content: [staffClientLine, teleAdviceStaffLine, requestContent]
+          .filter(Boolean)
+          .join("\n"),
       });
 
       await dispatchAppointmentWebhookAfterCommit(
@@ -815,8 +921,9 @@ export const bookingRouter = createRouter({
       return {
         success: true as const,
         requiresConfirmation: true,
-        message:
-          "Your appointment request has been sent! The clinic will confirm your appointment.",
+        message: teleAdvice
+          ? "Your tele-advice request has been sent! The clinic will confirm the time and send you a link for the video session."
+          : "Your appointment request has been sent! The clinic will confirm your appointment.",
       };
     }),
 

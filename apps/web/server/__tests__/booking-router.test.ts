@@ -541,6 +541,137 @@ describe("public booking", () => {
     );
   });
 
+  describe("tele-advice (education only)", () => {
+    const TELE_SETTINGS = {
+      telehealth: {
+        licensedStates: ["FL"],
+        videoFirstStates: ["FL"],
+        teleAdvice: { typeIds: [TYPE_A] },
+      },
+    };
+    function teleAdvicePage() {
+      const row = pageRow();
+      return { ...row, practice: practiceRow({ settings: TELE_SETTINGS }) };
+    }
+    const appt = {
+      id: APPOINTMENT_ID,
+      startTime: new Date("2026-07-20T09:00:00Z"),
+      endTime: new Date("2026-07-20T09:30:00Z"),
+      status: "scheduled",
+      patientId: PATIENT_ID,
+      clientId: CLIENT_ID,
+      typeId: TYPE_A,
+    };
+
+    it("offers the disclaimer and consent version on the page", async () => {
+      const { db } = createDb({
+        selectResults: [
+          [teleAdvicePage()],
+          [{ id: TYPE_A, name: "Holistic tele-advice", durationMinutes: 30 }],
+        ],
+      });
+      const page = await publicCaller(db).getPage({ slug: "test-clinic" });
+      expect(page.teleAdvice).toMatchObject({
+        typeIds: [TYPE_A],
+        licensedStates: ["FL"],
+        consentVersion: "2026-12-11",
+      });
+      expect(page.teleAdvice?.disclaimer).toContain(
+        "Test Clinic tele-advice is general education, not veterinary care.",
+      );
+    });
+
+    it("needs the owner's state and agreement before anything is saved", async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-07-19T12:00:00Z"));
+      for (const extra of [
+        { teleAdviceConsent: { accepted: true as const, version: "2026-12-11" } },
+        { ownerState: "TX" },
+        { ownerState: "TX", teleAdviceConsent: { accepted: true as const, version: "old" } },
+        { ownerState: "Atlantis", teleAdviceConsent: { accepted: true as const, version: "2026-12-11" } },
+      ]) {
+        const { db, insert } = createDb({
+          selectResults: [
+            [teleAdvicePage()],
+            [{ id: TYPE_A, name: "Holistic tele-advice", durationMinutes: 30 }],
+          ],
+        });
+        await expect(publicCaller(db).book(bookInput(extra))).rejects.toMatchObject({
+          code: "BAD_REQUEST",
+        });
+        expect(insert).not.toHaveBeenCalled();
+      }
+    });
+
+    it("records the state on a new client, stores the consent, and flags an out-of-state owner", async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-07-19T12:00:00Z"));
+      const { db, insertedValues } = createDb({
+        selectResults: [
+          [teleAdvicePage()],
+          [{ id: TYPE_A, name: "Holistic tele-advice", durationMinutes: 30 }],
+          [],
+          [],
+          [],
+        ],
+        insertResults: [
+          [{ id: CLIENT_ID }],
+          [{ id: PATIENT_ID, name: "Milo" }],
+          [appt],
+          [],
+          [],
+        ],
+      });
+      const result = await publicCaller(db).book(
+        bookInput({
+          ownerState: "texas",
+          teleAdviceConsent: { accepted: true, version: "2026-12-11" },
+        }),
+      );
+      expect(result.message).toContain("tele-advice request");
+      const [clientValues, , , consentValues, commValues] =
+        insertedValues as Array<Record<string, unknown>>;
+      expect(clientValues).toMatchObject({ state: "TX" });
+      expect(consentValues).toMatchObject({
+        practiceId: PRACTICE_ID,
+        clientId: CLIENT_ID,
+        appointmentId: APPOINTMENT_ID,
+        ownerState: "TX",
+        consentVersion: "2026-12-11",
+        source: "booking_page",
+        ipAddress: IP,
+      });
+      expect(consentValues!.consentText).toContain("I am located in Texas.");
+      expect(commValues).toMatchObject({ subject: "New appointment request for Milo" });
+    });
+
+    it("leaves regular visit types unchanged", async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-07-19T12:00:00Z"));
+      const page = teleAdvicePage();
+      page.page.config.bookableTypeIds = [TYPE_B];
+      const { db, insertedValues } = createDb({
+        selectResults: [
+          [page],
+          [{ id: TYPE_B, name: "Acupuncture", durationMinutes: 30 }],
+          [],
+          [],
+          [],
+        ],
+        insertResults: [
+          [{ id: CLIENT_ID }],
+          [{ id: PATIENT_ID, name: "Milo" }],
+          [{ ...appt, typeId: TYPE_B }],
+          [],
+        ],
+      });
+      await publicCaller(db).book(bookInput({ typeId: TYPE_B, ownerState: "TX" }));
+      const [clientValues] = insertedValues as Array<Record<string, unknown>>;
+      expect(clientValues!.state).toBeNull();
+      expect(insertedValues).toHaveLength(4);
+    });
+  });
+
   it("puts owner-reported service address and history in the appointment and inbox handoff", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-07-19T12:00:00Z"));

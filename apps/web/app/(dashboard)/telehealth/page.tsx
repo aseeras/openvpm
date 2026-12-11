@@ -195,6 +195,13 @@ export default function TelehealthPage() {
               </CardTitle>
               <CardDescription>{activeCall.reason}</CardDescription>
             </div>
+            {activeCall.teleAdvice ? (
+              <TeleAdviceNotice
+                clientState={activeCall.clientState}
+                outOfState={activeCall.outOfState}
+                licensedStatesLabel={data.licensedStatesLabel}
+              />
+            ) : null}
             <div className="flex flex-wrap gap-2">
               <Button asChild variant="outline">
                 <Link
@@ -278,6 +285,13 @@ export default function TelehealthPage() {
                       </Badge>
                     </div>
                     <p className="text-sm">{visit.reason}</p>
+                    {visit.teleAdvice ? (
+                      <TeleAdviceNotice
+                        clientState={visit.clientState}
+                        outOfState={visit.outOfState}
+                        licensedStatesLabel={data.licensedStatesLabel}
+                      />
+                    ) : null}
                     {visit.notes ? (
                       <p className="whitespace-pre-line text-sm text-muted-foreground">
                         {visit.notes}
@@ -385,6 +399,42 @@ export default function TelehealthPage() {
           </CardContent>
         </Card>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * Education-only sessions carry no veterinarian-client-patient relationship,
+ * so the clinician keeps the call general.
+ */
+function TeleAdviceNotice({
+  clientState,
+  outOfState,
+  licensedStatesLabel,
+}: {
+  clientState: string | null;
+  outOfState: boolean;
+  licensedStatesLabel: string;
+}) {
+  return (
+    <div
+      role="note"
+      className="w-full rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+    >
+      <p className="font-medium">
+        Tele-advice: general education only
+        {clientState ? ` · owner in ${clientState}` : ""}
+        {outOfState ? " (out of state)" : ""}
+      </p>
+      <p>
+        No exam, diagnosis, treatment, or advice specific to this pet (no
+        herbs, supplements or doses for it). Point the owner to their own
+        veterinarian for their pet&apos;s care
+        {licensedStatesLabel && !outOfState
+          ? `, or to a regular visit (licensed in ${licensedStatesLabel})`
+          : ""}
+        .
+      </p>
     </div>
   );
 }
