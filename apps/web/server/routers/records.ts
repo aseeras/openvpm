@@ -4626,6 +4626,8 @@ export const recordsRouter = createRouter({
           fileSizeBytes: files.fileSizeBytes,
           category: files.category,
           source: files.source,
+          documentType: files.documentType,
+          documentDate: files.documentDate,
           appointmentId: files.appointmentId,
           createdAt: files.createdAt,
           consentTitle: consentRequests.title,

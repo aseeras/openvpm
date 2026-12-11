@@ -21,6 +21,10 @@ import {
   uploadRequestContentLengthTooLarge,
 } from "@/lib/upload-limits";
 import { readRequestBytesWithLimit } from "@/lib/request-body";
+import {
+  CARDIAC_WORKUP_SOURCE,
+  EKO_VET_SOURCE,
+} from "@/lib/records/file-kinds";
 import { checksumSha256Hex } from "@/lib/file-replication";
 import { rateLimit, rateLimitResponseHeaders } from "@/lib/rate-limit";
 import {
@@ -212,6 +216,15 @@ export async function POST(req: NextRequest) {
       // A clinical photo (for example a tongue photo for a holistic workup)
       // joins the patient's photos without replacing the profile picture.
       const clinicalPhoto = formData.get("purpose") === "clinical";
+      // Files imported from an Eko Vet+ digital stethoscope (PDF report,
+      // heart sound recordings, murmur images) are tagged so the chart can
+      // offer review of the report's findings.
+      // A reviewed AI cardiac workup is saved the same way, as a PDF.
+      const sourceField = formData.get("source");
+      const taggedSource =
+        sourceField === EKO_VET_SOURCE || sourceField === CARDIAC_WORKUP_SOURCE
+          ? sourceField
+          : null;
       const idempotencyKey = req.headers.get("idempotency-key")?.trim() ?? "";
 
       if (!IDEMPOTENCY_KEY_PATTERN.test(idempotencyKey)) {
@@ -339,7 +352,7 @@ export async function POST(req: NextRequest) {
                   : "profile_photo"
                 : dashboardCategory === "lab-results"
                   ? "lab_report"
-                  : "external_record",
+                  : (taggedSource ?? "external_record"),
           entityType: dashboardCategory === "branding" ? "practice" : "patient",
           entityId: dashboardCategory === "branding" ? practiceId : patientId!,
           patientId: dashboardCategory !== "branding" ? patientId : null,
@@ -354,7 +367,7 @@ export async function POST(req: NextRequest) {
 
       if (reservation.storageStatus === "available") {
         return NextResponse.json(
-          { url: reservation.fileUrl, key: reservation.fileKey },
+          { id: reservation.id, url: reservation.fileUrl, key: reservation.fileKey },
           { status: 200 },
         );
       }
@@ -423,7 +436,7 @@ export async function POST(req: NextRequest) {
         queueManagedUploadReplication(reservation, writeResult.evidence);
 
       return NextResponse.json(
-        { url: reservation.fileUrl, key: reservation.fileKey },
+        { id: reservation.id, url: reservation.fileUrl, key: reservation.fileKey },
         { status: reservation.created ? 201 : 200 },
       );
     });

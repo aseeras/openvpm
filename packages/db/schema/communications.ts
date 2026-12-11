@@ -131,6 +131,9 @@ export const apiKeys = pgTable(
     keyHash: varchar("key_hash", { length: 255 }).notNull(),
     name: varchar("name", { length: 128 }).notNull(),
     scopes: jsonb("scopes").notNull().default([]),
+    /** A personal key acts as this staff member (for example a phone
+     * shortcut that imports stethoscope reports). Null for practice keys. */
+    userId: uuid("user_id").references(() => users.id),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
   },
   (table) => ({

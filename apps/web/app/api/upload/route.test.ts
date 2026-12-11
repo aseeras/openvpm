@@ -328,6 +328,7 @@ describe("managed dashboard upload route", () => {
     const response = await POST(uploadRequest());
     expect(response.status).toBe(201);
     await expect(response.json()).resolves.toEqual({
+      id: "00000000-0000-4000-8000-000000000004",
       url: `/api/files/${mocks.practiceId}/branding/00000000-0000-4000-8000-000000000004`,
       key: `${mocks.practiceId}/branding/00000000-0000-4000-8000-000000000004`,
     });

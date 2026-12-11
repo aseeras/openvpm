@@ -7,6 +7,10 @@ export const ALLOWED_UPLOAD_MIME_TYPES = {
   "application/dicom": ".dcm",
   // A zipped imaging study (for example a DICOM folder copied off a CD).
   "application/zip": ".zip",
+  // Heart and lung sound recordings, for example from a digital stethoscope.
+  "audio/wav": ".wav",
+  "audio/mpeg": ".mp3",
+  "audio/mp4": ".m4a",
 } as const;
 
 export type AllowedUploadMimeType = keyof typeof ALLOWED_UPLOAD_MIME_TYPES;
@@ -30,7 +34,21 @@ export const PATIENT_DOCUMENT_MIME_TYPES = [
   "image/webp",
   "application/dicom",
   "application/zip",
+  "audio/wav",
+  "audio/mpeg",
+  "audio/mp4",
 ] as const;
+
+/** Sound recordings (heart or lung sounds) a clinician can play back. */
+export const AUDIO_UPLOAD_MIME_TYPES = [
+  "audio/wav",
+  "audio/mpeg",
+  "audio/mp4",
+] as const;
+
+export function isAudioUploadMimeType(mimeType: string | null | undefined): boolean {
+  return (AUDIO_UPLOAD_MIME_TYPES as readonly string[]).includes(mimeType ?? "");
+}
 
 /** What a pet owner may send through the client portal (no archives). */
 export const PORTAL_RECORD_MIME_TYPES = [
@@ -43,12 +61,24 @@ export const PORTAL_RECORD_MIME_TYPES = [
 
 /** `accept` attribute for patient-document pickers. */
 export const PATIENT_DOCUMENT_ACCEPT =
-  "application/pdf,image/jpeg,image/png,image/webp,.dcm,.dicom,application/dicom,.zip,application/zip";
+  "application/pdf,image/jpeg,image/png,image/webp,.dcm,.dicom,application/dicom,.zip,application/zip,.wav,.mp3,.m4a,audio/wav,audio/x-wav,audio/mpeg,audio/mp4,audio/x-m4a";
 /** `accept` attribute for the portal records picker. */
 export const PORTAL_RECORD_ACCEPT =
   "application/pdf,image/jpeg,image/png,image/webp,.dcm,.dicom,application/dicom";
 
 const GENERIC_DECLARED_MIME_TYPES = new Set(["", "application/octet-stream"]);
+
+/** Browser and OS spellings of the audio types we store. */
+const AUDIO_MIME_ALIASES: Record<string, string> = {
+  "audio/x-wav": "audio/wav",
+  "audio/wave": "audio/wav",
+  "audio/vnd.wave": "audio/wav",
+  "audio/mp3": "audio/mpeg",
+  "audio/x-mp3": "audio/mpeg",
+  "audio/mpeg3": "audio/mpeg",
+  "audio/x-m4a": "audio/mp4",
+  "audio/m4a": "audio/mp4",
+};
 
 /**
  * Browsers label DICOM and ZIP files inconsistently: DICOM usually arrives
@@ -70,6 +100,8 @@ export function normalizeUploadMimeType(
   ) {
     return "application/zip";
   }
+  const audioAlias = AUDIO_MIME_ALIASES[declared];
+  if (audioAlias) return audioAlias;
   if (!GENERIC_DECLARED_MIME_TYPES.has(declared)) return declaredMimeType;
 
   const name = fileName.trim().toLowerCase();
@@ -77,6 +109,9 @@ export function normalizeUploadMimeType(
     return "application/dicom";
   }
   if (name.endsWith(".zip")) return "application/zip";
+  if (name.endsWith(".wav")) return "audio/wav";
+  if (name.endsWith(".mp3")) return "audio/mpeg";
+  if (name.endsWith(".m4a")) return "audio/mp4";
   if (bytes && detectUploadMimeType(bytes) === "application/dicom") {
     return "application/dicom";
   }
@@ -189,8 +224,56 @@ export function detectUploadMimeType(
     return "application/zip";
   }
 
+  // WAV: a RIFF container whose form type is WAVE.
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x41 &&
+    bytes[10] === 0x56 &&
+    bytes[11] === 0x45
+  ) {
+    return "audio/wav";
+  }
+
+  // MP3: an ID3 tag, or an MPEG audio frame sync with a valid layer.
+  if (
+    bytes.length >= 3 &&
+    bytes[0] === 0x49 &&
+    bytes[1] === 0x44 &&
+    bytes[2] === 0x33
+  ) {
+    return "audio/mpeg";
+  }
+  if (
+    bytes.length >= 2 &&
+    bytes[0] === 0xff &&
+    (bytes[1]! & 0xe0) === 0xe0 &&
+    (bytes[1]! & 0x06) !== 0
+  ) {
+    return "audio/mpeg";
+  }
+
+  // M4A: an ISO media file ("ftyp" box) with an audio-capable brand.
+  if (
+    bytes.length >= 12 &&
+    bytes[4] === 0x66 &&
+    bytes[5] === 0x74 &&
+    bytes[6] === 0x79 &&
+    bytes[7] === 0x70
+  ) {
+    const brand = String.fromCharCode(bytes[8]!, bytes[9]!, bytes[10]!, bytes[11]!);
+    if (M4A_BRANDS.has(brand)) return "audio/mp4";
+  }
+
   return null;
 }
+
+/** ftyp major brands that phones and recorders use for AAC audio files. */
+const M4A_BRANDS = new Set(["M4A ", "M4B ", "mp42", "mp41", "isom", "iso2", "dash"]);
 
 export function uploadBytesMatchMimeType(
   declaredMimeType: string,

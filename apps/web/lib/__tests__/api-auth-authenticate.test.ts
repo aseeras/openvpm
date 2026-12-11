@@ -322,6 +322,7 @@ describe("authenticateApiKey", () => {
         practiceId: "practice_123",
         apiKeyId: "key_123",
         scopes: ["clients:read"],
+        userId: null,
       },
     });
     expect(mocks.rateLimit).toHaveBeenNthCalledWith(1, {

@@ -26,6 +26,7 @@ const routeLabels: Record<string, string> = {
   "/telehealth": "Telehealth",
   "/records": "Records",
   "/lab-results": "Lab Inbox",
+  "/eko-reports": "Eko Vet+ reports",
   "/billing": "Billing",
   "/inventory": "Inventory",
   "/inbox": "Inbox",

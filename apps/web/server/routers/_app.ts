@@ -16,6 +16,7 @@ import { inventoryRouter } from "./inventory";
 import { dataRouter } from "./data";
 import { aiRouter } from "./ai";
 import { holisticRouter } from "./holistic";
+import { cardiologyRouter } from "./cardiology";
 import { visitRecordingsRouter } from "./visit-recordings";
 import { telehealthRouter } from "./telehealth";
 import { portalTelehealthRouter } from "./portal-telehealth";
@@ -62,6 +63,7 @@ export const appRouter = createRouter({
   data: dataRouter,
   ai: aiRouter,
   holistic: holisticRouter,
+  cardiology: cardiologyRouter,
   visitRecordings: visitRecordingsRouter,
   telehealth: telehealthRouter,
   portalTelehealth: portalTelehealthRouter,
