@@ -50,3 +50,4 @@ export * from "./backup-runs";
 export * from "./visit-recordings";
 export * from "./telehealth";
 export * from "./appointment-check-ins";
+export * from "./tele-advice-consents";

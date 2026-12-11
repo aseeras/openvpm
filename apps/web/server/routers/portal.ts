@@ -74,6 +74,23 @@ import {
   takeAppointmentSchedulingLock,
 } from "@/lib/scheduling/location";
 import { normalizePortalBrandColor } from "@/lib/portal/branding";
+import { licensureSettings } from "@/lib/telehealth/tele-advice";
+
+/**
+ * Tele-advice types are requested from the public form, which records the
+ * owner's state and their agreement to the education-only terms.
+ */
+async function teleAdviceTypeIdsForPractice(
+  db: any,
+  practiceId: string,
+): Promise<string[]> {
+  const [practice] = await db
+    .select({ settings: practices.settings })
+    .from(practices)
+    .where(eq(practices.id, practiceId))
+    .limit(1);
+  return licensureSettings(practice?.settings).teleAdvice.typeIds;
+}
 import {
   PATIENT_SPECIES,
   PATIENT_SPECIES_LABELS,
@@ -250,6 +267,24 @@ async function practiceTimeZone(
     throw invalidPortalLink();
   }
   return practice.timezone ?? null;
+}
+
+async function practiceTimeZoneAndTeleAdviceTypes(
+  db: any,
+  practiceId: string,
+): Promise<{ timezone: string | null; teleAdviceTypeIds: string[] }> {
+  const [practice] = await db
+    .select({ timezone: practices.timezone, settings: practices.settings })
+    .from(practices)
+    .where(activePracticeWhere(practiceId))
+    .limit(1);
+  if (!practice) {
+    throw invalidPortalLink();
+  }
+  return {
+    timezone: practice.timezone ?? null,
+    teleAdviceTypeIds: licensureSettings(practice.settings).teleAdvice.typeIds,
+  };
 }
 
 async function practicePortalProfile(db: any, practiceId: string) {
@@ -1331,7 +1366,11 @@ export const portalRouter = createRouter({
       });
       await assertPortalReadRateLimit(ctx.portalSessionId);
       const client = await getClientForPortalSession(ctx.db, ctx.portalClient);
-      return ctx.db
+      const teleAdviceTypeIds = await teleAdviceTypeIdsForPractice(
+        ctx.db,
+        client.practiceId,
+      );
+      const types = await ctx.db
         .select({
           id: appointmentTypes.id,
           name: appointmentTypes.name,
@@ -1346,6 +1385,9 @@ export const portalRouter = createRouter({
           ),
         )
         .orderBy(appointmentTypes.name);
+      return types.filter(
+        (type: { id: string }) => !teleAdviceTypeIds.includes(type.id),
+      );
     }),
 
   /** Suggested open times on a date for the booking form (practice-wide). */
@@ -1487,7 +1529,8 @@ export const portalRouter = createRouter({
 
       const client = await getClientForPortalSession(ctx.db, ctx.portalClient);
       await assertPortalWriteAccess(ctx.db, client.practiceId, "booking");
-      const timezone = await practiceTimeZone(ctx.db, client.practiceId);
+      const { timezone, teleAdviceTypeIds } =
+        await practiceTimeZoneAndTeleAdviceTypes(ctx.db, client.practiceId);
 
       // Verify the patient belongs to this client.
       const [patient] = await ctx.db
@@ -1553,6 +1596,13 @@ export const portalRouter = createRouter({
         throw new TRPCError({
           code: "NOT_FOUND",
           message: "Appointment type not found",
+        });
+      }
+      if (teleAdviceTypeIds.includes(type.id)) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message:
+            "Please request tele-advice from the clinic's online request form, or call the clinic.",
         });
       }
       const typeId = type.id;

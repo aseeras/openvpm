@@ -14,7 +14,9 @@ import {
 } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import {
+  appointments,
   clients,
+  invoices,
   patients,
   practices,
   telehealthTranscriptConsents,
@@ -41,6 +43,18 @@ import {
   TELEHEALTH_REASONS,
   telehealthSettings,
 } from "@/lib/telehealth/visits";
+import {
+  licensureSettings,
+  needsLocationConfirmation,
+  stateListLabel,
+  teleAdviceDisclaimer,
+  TELE_ADVICE_JOIN_EARLY_MS,
+  TELE_ADVICE_JOIN_LATE_MS,
+  TELE_ADVICE_REASON,
+  videoAccessFor,
+  type LicensureSettings,
+  type VideoAccess,
+} from "@/lib/telehealth/tele-advice";
 
 /**
  * Client side of video visits. Portal procedures run in a system-scoped
@@ -75,6 +89,7 @@ async function sessionClient(ctx: PortalCtx) {
       practiceId: clients.practiceId,
       firstName: clients.firstName,
       lastName: clients.lastName,
+      state: clients.state,
     })
     .from(clients)
     .innerJoin(
@@ -123,7 +138,73 @@ async function practiceVideoState(db: Database, practiceId: string) {
     logoUrl: practice.logoUrl,
     configured: telehealthVideoConfigured() && subscribed,
     accepting: telehealthSettings(practice.settings).accepting,
+    licensure: licensureSettings(practice.settings),
   };
+}
+
+type TeleAdviceSession = { appointmentId: string; paid: boolean };
+
+/**
+ * Booked education-only sessions the client can join now, by pet: a
+ * tele-advice appointment that is not cancelled or finished and starts
+ * within the join window around now. The earliest one wins per pet.
+ */
+async function teleAdviceSessionsByPet(
+  db: Database,
+  client: { id: string; practiceId: string },
+  licensure: LicensureSettings,
+  now: Date = new Date(),
+): Promise<Map<string, TeleAdviceSession>> {
+  const sessions = new Map<string, TeleAdviceSession>();
+  if (licensure.teleAdvice.typeIds.length === 0) return sessions;
+  const rows = await db
+    .select({
+      id: appointments.id,
+      patientId: appointments.patientId,
+    })
+    .from(appointments)
+    .where(
+      and(
+        eq(appointments.practiceId, client.practiceId),
+        eq(appointments.clientId, client.id),
+        inArray(appointments.typeId, licensure.teleAdvice.typeIds),
+        inArray(appointments.status, ["scheduled", "confirmed", "checked_in", "in_exam"]),
+        isNull(appointments.deletedAt),
+        lt(
+          appointments.startTime,
+          new Date(now.getTime() + TELE_ADVICE_JOIN_EARLY_MS),
+        ),
+        gte(
+          appointments.startTime,
+          new Date(now.getTime() - TELE_ADVICE_JOIN_LATE_MS),
+        ),
+      ),
+    )
+    .orderBy(asc(appointments.startTime));
+  if (rows.length === 0) return sessions;
+  const paidRows = await db
+    .select({ appointmentId: invoices.appointmentId })
+    .from(invoices)
+    .where(
+      and(
+        eq(invoices.practiceId, client.practiceId),
+        inArray(
+          invoices.appointmentId,
+          rows.map((row) => row.id),
+        ),
+        eq(invoices.status, "paid"),
+        isNull(invoices.deletedAt),
+      ),
+    );
+  const paid = new Set(paidRows.map((row) => row.appointmentId));
+  for (const row of rows) {
+    if (!row.patientId || sessions.has(row.patientId)) continue;
+    sessions.set(row.patientId, {
+      appointmentId: row.id,
+      paid: paid.has(row.id),
+    });
+  }
+  return sessions;
 }
 
 async function openVisitForClient(
@@ -189,6 +270,11 @@ export const portalTelehealthRouter = createRouter({
       )
       .orderBy(asc(patients.name));
 
+    const teleAdviceSessions = await teleAdviceSessionsByPet(
+      ctx.db,
+      client,
+      practice.licensure,
+    );
     const visit = await openVisitForClient(ctx.db, client);
     let ahead = 0;
     if (visit?.status === "waiting") {
@@ -246,10 +332,38 @@ export const portalTelehealthRouter = createRouter({
       configured: practice.configured,
       accepting: practice.accepting,
       reasons: TELEHEALTH_REASONS,
-      pets: pets.map((pet) => ({
-        ...pet,
-        established: Boolean(pet.established),
-      })),
+      teleAdviceReason: TELE_ADVICE_REASON,
+      teleAdviceDisclaimer:
+        practice.licensure.teleAdvice.typeIds.length > 0
+          ? teleAdviceDisclaimer({
+              practiceName: practice.name,
+              licensedStates: practice.licensure.licensedStates,
+            })
+          : null,
+      // Where pet-specific video care is allowed, for the owner's
+      // "my pet is here during the visit" confirmation.
+      licensedStatesLabel: stateListLabel(practice.licensure.licensedStates),
+      pets: pets.map((pet) => {
+        const session = teleAdviceSessions.get(pet.id) ?? null;
+        const access = videoAccessFor({
+          settings: practice.licensure,
+          established: Boolean(pet.established),
+          clientState: client.state,
+          hasTeleAdviceSession: session !== null,
+        });
+        return {
+          ...pet,
+          // Kept for older pages: true when the pet can have any video visit.
+          established: access !== null,
+          access,
+          hasTeleAdviceSession: session !== null,
+          teleAdvicePaymentDue:
+            session !== null &&
+            practice.licensure.teleAdvice.requirePaidInvoice &&
+            !session.paid,
+          confirmLocation: needsLocationConfirmation(practice.licensure, access),
+        };
+      }),
       visit: visit
         ? {
             ...visit,
@@ -367,8 +481,10 @@ export const portalTelehealthRouter = createRouter({
     .input(
       z.object({
         patientId: z.string().guid(),
-        reason: z.enum(TELEHEALTH_REASONS),
+        reason: z.union([z.enum(TELEHEALTH_REASONS), z.literal(TELE_ADVICE_REASON)]),
         notes: z.string().trim().max(TELEHEALTH_NOTES_MAX_LENGTH).optional(),
+        /** The owner confirms the pet is in a licensed state for this call. */
+        petInLicensedState: z.boolean().optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -403,12 +519,55 @@ export const portalTelehealthRouter = createRouter({
       if (!pet) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Pet not found" });
       }
-      if (!(await isEstablishedPatient(ctx.db, client.practiceId, pet.id))) {
-        throw new TRPCError({
-          code: "FORBIDDEN",
-          message:
-            "Video visits are for pets we've already seen in person. Please book an in-home first visit.",
+      const licensure = practice.licensure;
+      let appointmentId: string | null = null;
+      if (input.reason === TELE_ADVICE_REASON) {
+        // Education only: needs a tele-advice session booked for about now.
+        const session = (
+          await teleAdviceSessionsByPet(ctx.db, client, licensure)
+        ).get(pet.id);
+        if (!session) {
+          throw new TRPCError({
+            code: "FORBIDDEN",
+            message:
+              "We don't see a tele-advice session booked for this pet right now. Please check the time on your confirmation or call the clinic.",
+          });
+        }
+        if (licensure.teleAdvice.requirePaidInvoice && !session.paid) {
+          throw new TRPCError({
+            code: "PRECONDITION_FAILED",
+            message:
+              "Please pay for your tele-advice session first. You'll find it under Invoices in your portal.",
+          });
+        }
+        appointmentId = session.appointmentId;
+      } else {
+        const access: VideoAccess | null = videoAccessFor({
+          settings: licensure,
+          established: await isEstablishedPatient(
+            ctx.db,
+            client.practiceId,
+            pet.id,
+          ),
+          clientState: client.state,
+          hasTeleAdviceSession: false,
         });
+        if (!access) {
+          throw new TRPCError({
+            code: "FORBIDDEN",
+            message:
+              "Video visits are for pets we've already seen in person. Please book an in-home first visit.",
+          });
+        }
+        if (
+          needsLocationConfirmation(licensure, access) &&
+          input.petInLicensedState !== true
+        ) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: `Please confirm your pet is in ${stateListLabel(licensure.licensedStates)} during the video visit.`,
+          });
+        }
       }
       if (await openVisitForClient(ctx.db, client)) {
         throw new TRPCError({
@@ -425,6 +584,8 @@ export const portalTelehealthRouter = createRouter({
           patientId: pet.id,
           reason: input.reason,
           notes: input.notes ? input.notes : null,
+          // A tele-advice visit opens its booked appointment when it starts.
+          appointmentId,
         })
         .onConflictDoNothing()
         .returning({ id: telehealthVisits.id });

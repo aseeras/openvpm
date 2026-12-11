@@ -415,4 +415,178 @@ describeWithTelehealthPostgres("video visits PostgreSQL contract", () => {
       );
     }
   });
+
+  describe("licensure: video-first states and tele-advice", () => {
+    let teleAdviceTypeId = "";
+    let floridaClient = "";
+    let floridaPuppy = "";
+    let texasClient = "";
+    let texasDog = "";
+
+    async function setLicensure(telehealth: Record<string, unknown>) {
+      await asOwner(() =>
+        db
+          .update(schema.practices)
+          .set({ settings: { telehealth: { accepting: true, ...telehealth } } })
+          .where(eq(schema.practices.id, ids.practice)),
+      );
+    }
+
+    async function bookTeleAdvice(clientId: string, patientId: string, startTime = new Date()) {
+      const [row] = await asOwner(() =>
+        db
+          .insert(schema.appointments)
+          .values({
+            practiceId: ids.practice,
+            clientId,
+            patientId,
+            typeId: teleAdviceTypeId,
+            startTime,
+            endTime: new Date(startTime.getTime() + 30 * 60 * 1000),
+            status: "confirmed",
+          })
+          .returning({ id: schema.appointments.id }),
+      );
+      return row!.id;
+    }
+
+    beforeAll(async () => {
+      await asOwner(async () => {
+        const [type] = await db
+          .insert(schema.appointmentTypes)
+          .values({ practiceId: ids.practice, name: "Holistic tele-advice", durationMinutes: 30 })
+          .returning({ id: schema.appointmentTypes.id });
+        teleAdviceTypeId = type!.id;
+        const [fl, tx] = await db
+          .insert(schema.clients)
+          .values([
+            { practiceId: ids.practice, firstName: "Florida", lastName: "Synthetic", state: "FL" },
+            { practiceId: ids.practice, firstName: "Texas", lastName: "Synthetic", state: "Texas" },
+          ])
+          .returning({ id: schema.clients.id });
+        floridaClient = fl!.id;
+        texasClient = tx!.id;
+        const [puppy, dog] = await db
+          .insert(schema.patients)
+          .values([
+            { practiceId: ids.practice, clientId: floridaClient, name: "Sunny", species: "canine" },
+            { practiceId: ids.practice, clientId: texasClient, name: "Dusty", species: "canine" },
+          ])
+          .returning({ id: schema.patients.id });
+        floridaPuppy = puppy!.id;
+        texasDog = dog!.id;
+      });
+      await setLicensure({
+        licensedStates: ["FL"],
+        videoFirstStates: ["FL"],
+        teleAdvice: { typeIds: [teleAdviceTypeId], requirePaidInvoice: false },
+      });
+    });
+
+    afterAll(async () => {
+      await setLicensure({});
+    });
+
+    it("lets a Florida pet start over video once the owner confirms it is in Florida", async () => {
+      const client = portal(floridaClient);
+      const status = await client.status();
+      expect(status.pets[0]).toMatchObject({ access: "video_first", established: true, confirmLocation: true });
+      expect(status.licensedStatesLabel).toBe("Florida");
+      await expect(client.request({ patientId: floridaPuppy, reason: "Stiffness or mobility" })).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+      });
+      const { id } = await client.request({
+        patientId: floridaPuppy,
+        reason: "Stiffness or mobility",
+        petInLicensedState: true,
+      });
+      expect((await visitRow(id)).appointmentId).toBeNull();
+    });
+
+    it("keeps established pets asking where the pet is when licensure is set", async () => {
+      await expect(
+        portal(ids.client).request({ patientId: ids.rusty, reason: "Acupuncture follow-up" }),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      await portal(ids.client).request({ patientId: ids.rusty, reason: "Acupuncture follow-up", petInLicensedState: true });
+    });
+
+    it("gives an out-of-state owner only the booked education session, on its own appointment", async () => {
+      const client = portal(texasClient);
+      // Nothing booked: no video at all, even claiming the pet is in Florida.
+      expect((await client.status()).pets[0]).toMatchObject({ access: null, established: false });
+      await expect(
+        client.request({ patientId: texasDog, reason: "Stiffness or mobility", petInLicensedState: true }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(client.request({ patientId: texasDog, reason: "Tele-advice (education only)" })).rejects.toMatchObject({
+        code: "FORBIDDEN",
+      });
+
+      // A session tomorrow doesn't open the waiting room today.
+      await bookTeleAdvice(texasClient, texasDog, new Date(Date.now() + 24 * 60 * 60 * 1000));
+      expect((await client.status()).pets[0]).toMatchObject({ access: null });
+
+      const appointmentId = await bookTeleAdvice(texasClient, texasDog);
+      const status = await client.status();
+      expect(status.pets[0]).toMatchObject({ access: "teleadvice", hasTeleAdviceSession: true, confirmLocation: false });
+      expect(status.teleAdviceDisclaimer).toContain("licensed in Florida only");
+      // Still no pet-specific care.
+      await expect(
+        client.request({ patientId: texasDog, reason: "Stiffness or mobility", petInLicensedState: true }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+      const { id: visitId } = await client.request({ patientId: texasDog, reason: "Tele-advice (education only)" });
+      expect((await visitRow(visitId)).appointmentId).toBe(appointmentId);
+      const queued = (await vet().queue()).open.find((visit) => visit.id === visitId);
+      expect(queued).toMatchObject({ teleAdvice: true, outOfState: true, clientState: "TX" });
+
+      const started = await vet().start({ visitId });
+      expect(started.appointmentId).toBe(appointmentId);
+      const [appointment] = await asOwner(() =>
+        db.select().from(schema.appointments).where(eq(schema.appointments.id, appointmentId)),
+      );
+      expect(appointment).toMatchObject({ status: "in_exam", doctorId: ids.vet });
+    });
+
+    it("waits for the session's invoice to be paid when the clinic requires it", async () => {
+      await setLicensure({
+        licensedStates: ["FL"],
+        videoFirstStates: ["FL"],
+        teleAdvice: { typeIds: [teleAdviceTypeId], requirePaidInvoice: true },
+      });
+      try {
+        await asOwner(() =>
+          db
+            .update(schema.appointments)
+            .set({ status: "cancelled" })
+            .where(eq(schema.appointments.clientId, texasClient)),
+        );
+        const appointmentId = await bookTeleAdvice(texasClient, texasDog);
+        const client = portal(texasClient);
+        expect((await client.status()).pets[0]).toMatchObject({ teleAdvicePaymentDue: true });
+        await expect(client.request({ patientId: texasDog, reason: "Tele-advice (education only)" })).rejects.toMatchObject({
+          code: "PRECONDITION_FAILED",
+        });
+        await asOwner(() =>
+          db.insert(schema.invoices).values({
+            practiceId: ids.practice,
+            clientId: texasClient,
+            patientId: texasDog,
+            appointmentId,
+            status: "paid",
+            subtotal: "95.00",
+            total: "95.00",
+            paidAmount: "95.00",
+          } as never),
+        );
+        expect((await client.status()).pets[0]).toMatchObject({ teleAdvicePaymentDue: false });
+        await client.request({ patientId: texasDog, reason: "Tele-advice (education only)" });
+      } finally {
+        await setLicensure({
+          licensedStates: ["FL"],
+          videoFirstStates: ["FL"],
+          teleAdvice: { typeIds: [teleAdviceTypeId], requirePaidInvoice: false },
+        });
+      }
+    });
+  });
 });

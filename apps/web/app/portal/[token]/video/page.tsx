@@ -57,6 +57,7 @@ export default function PortalVideoVisitPage() {
   const [patientId, setPatientId] = useState<string | null>(null);
   const [reason, setReason] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
+  const [petInLicensedState, setPetInLicensedState] = useState(false);
   const [connection, setConnection] = useState<VideoConnection | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dismissedSummary, setDismissedSummary] = useState<string | null>(() => {
@@ -188,7 +189,24 @@ export default function PortalVideoVisitPage() {
   // 2 · Start a visit.
   const selectedPet = data.pets.find((pet) => pet.id === patientId) ?? null;
   const available = data.configured && data.accepting;
-  const canSubmit = available && selectedPet?.established === true && Boolean(reason) && !request.isPending;
+  // A pet with only a booked tele-advice session can only have that.
+  const reasons: readonly string[] =
+    selectedPet?.access === "teleadvice"
+      ? [data.teleAdviceReason]
+      : selectedPet?.hasTeleAdviceSession
+        ? [data.teleAdviceReason, ...data.reasons]
+        : data.reasons;
+  const teleAdvice = reason === data.teleAdviceReason;
+  const confirmLocation = Boolean(selectedPet?.confirmLocation) && !teleAdvice;
+  const paymentDue = teleAdvice && Boolean(selectedPet?.teleAdvicePaymentDue);
+  const canSubmit =
+    available &&
+    selectedPet?.established === true &&
+    Boolean(reason) &&
+    reasons.includes(reason ?? "") &&
+    (!confirmLocation || petInLicensedState) &&
+    !paymentDue &&
+    !request.isPending;
 
   return (
     <div className="pb-48">
@@ -222,8 +240,9 @@ export default function PortalVideoVisitPage() {
             if (!canSubmit || !selectedPet || !reason) return;
             request.mutate({
               patientId: selectedPet.id,
-              reason: reason as (typeof data.reasons)[number],
+              reason: reason as Parameters<typeof request.mutate>[0]["reason"],
               notes: notes.trim() || undefined,
+              petInLicensedState: confirmLocation ? petInLicensedState : undefined,
             });
           }}
         >
@@ -245,7 +264,11 @@ export default function PortalVideoVisitPage() {
                       value={pet.id}
                       disabled={!pet.established}
                       checked={selected}
-                      onChange={() => setPatientId(pet.id)}
+                      onChange={() => {
+                        setPatientId(pet.id);
+                        setPetInLicensedState(false);
+                        setReason(pet.access === "teleadvice" ? data.teleAdviceReason : null);
+                      }}
                     />
                     <PetAvatar name={pet.name} photoUrl={pet.photoUrl} size={40} />
                     <span className="min-w-0">
@@ -253,6 +276,10 @@ export default function PortalVideoVisitPage() {
                       {!pet.established ? (
                         <span className="block text-[11px] font-semibold leading-tight" style={{ color: ZP.muted }}>
                           Needs an in-person first visit
+                        </span>
+                      ) : pet.access === "teleadvice" ? (
+                        <span className="block text-[11px] font-semibold leading-tight" style={{ color: ZP.muted }}>
+                          Tele-advice session booked
                         </span>
                       ) : null}
                     </span>
@@ -268,7 +295,7 @@ export default function PortalVideoVisitPage() {
           <fieldset>
             <legend className="mb-2 text-sm font-extrabold">Reason for the visit</legend>
             <div className="flex flex-wrap gap-2">
-              {data.reasons.map((item) => {
+              {reasons.map((item) => {
                 const on = reason === item;
                 return (
                   <button
@@ -303,6 +330,31 @@ export default function PortalVideoVisitPage() {
             />
           </label>
 
+          {teleAdvice && data.teleAdviceDisclaimer ? (
+            <div role="note" className="rounded-2xl border p-3.5 text-[13px] font-semibold leading-snug" style={{ borderColor: ZP.border, color: ZP.ink }}>
+              {data.teleAdviceDisclaimer}
+            </div>
+          ) : null}
+          {paymentDue ? (
+            <div role="status" className="rounded-2xl p-3.5 text-[13px] font-semibold" style={{ backgroundColor: ZP.sunSoft, color: ZP.sunInk }}>
+              Please pay for your tele-advice session first.{" "}
+              <Link href="/portal/invoices" className="underline">Go to Invoices</Link>
+            </div>
+          ) : null}
+          {confirmLocation ? (
+            <label className="flex items-start gap-2.5 rounded-2xl border bg-white p-3.5 text-[14px] font-semibold" style={{ borderColor: ZP.border }}>
+              <input
+                type="checkbox"
+                className="mt-0.5 h-5 w-5 shrink-0"
+                checked={petInLicensedState}
+                onChange={(event) => setPetInLicensedState(event.currentTarget.checked)}
+              />
+              <span>
+                {selectedPet?.name ?? "My pet"} will be in {data.licensedStatesLabel} during this video visit.
+              </span>
+            </label>
+          ) : null}
+
           <div role="note" className="flex items-start gap-2.5 rounded-2xl p-3.5" style={{ backgroundColor: ZP.dangerSoft }}>
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" style={{ color: ZP.danger }} aria-hidden="true" />
             <span className="text-[13px] font-semibold leading-snug text-[#6E140E]">
@@ -316,8 +368,10 @@ export default function PortalVideoVisitPage() {
       {available ? (
         <StickyFooter>
           <div className="flex items-baseline justify-between">
-            <span className="text-sm font-bold" style={{ color: ZP.muted }}>{TELEHEALTH_VISIT_LABEL}</span>
-            <span className="text-base font-black">{TELEHEALTH_FEE_LABEL}</span>
+            <span className="text-sm font-bold" style={{ color: ZP.muted }}>
+              {teleAdvice ? "Tele-advice · general education" : TELEHEALTH_VISIT_LABEL}
+            </span>
+            <span className="text-base font-black">{teleAdvice ? "Booked" : TELEHEALTH_FEE_LABEL}</span>
           </div>
           <button
             type="submit"

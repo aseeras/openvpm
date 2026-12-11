@@ -19,6 +19,7 @@ import {
   formatBookingTime,
 } from "@/lib/booking/public-form";
 import { portalBookingReasonForService, portalBookingTypeForService } from "@/lib/portal/booking";
+import { teleAdviceConsentText, US_STATES } from "@/lib/telehealth/tele-advice";
 
 function dateInputValue(d: Date): string {
   return d.toISOString().slice(0, 10);
@@ -78,6 +79,7 @@ export default function PublicBookingPage() {
   const petNameFieldId = `${formId}-pet-name`;
   const speciesFieldId = `${formId}-species`;
   const reasonFieldId = `${formId}-reason`;
+  const ownerStateFieldId = `${formId}-owner-state`;
 
   const page = trpc.booking.getPage.useQuery({ slug }, { enabled: !!slug });
   const book = trpc.booking.book.useMutation();
@@ -94,6 +96,8 @@ export default function PublicBookingPage() {
   const [species, setSpecies] = useState<PatientSpecies>("canine");
   const [reason, setReason] = useState("");
   const [intake, setIntake] = useState<PrevisitIntake>({});
+  const [ownerState, setOwnerState] = useState("");
+  const [teleAdviceAgreed, setTeleAdviceAgreed] = useState(false);
   // Honeypot: hidden from humans, filled by bots.
   const [website, setWebsite] = useState("");
 
@@ -157,12 +161,18 @@ export default function PublicBookingPage() {
   const data = page.data;
   const accent = data.accentColor;
   const selectedType = data.types.find((t) => t.id === typeId);
+  // Education-only sessions: no pet health details, but the owner's state
+  // and their agreement to the tele-advice terms.
+  const teleAdvice = data.teleAdvice?.typeIds.includes(typeId)
+    ? data.teleAdvice
+    : null;
+  const submittedIntake = teleAdvice ? {} : intake;
   const selectedLocation = data.locations.find(
     (item) => item.id === locationId,
   );
   const appointmentNotePreflight = preflightOnlineBookingAppointmentNote({
     reason: reason.trim(),
-    intake: filterPrevisitIntakeByFieldKeys(intake, data.intakeFieldKeys),
+    intake: filterPrevisitIntakeByFieldKeys(submittedIntake, data.intakeFieldKeys),
   });
   const intakeLengthError = appointmentNotePreflight.ok
     ? null
@@ -177,6 +187,7 @@ export default function PublicBookingPage() {
     email.trim() &&
     petName.trim() &&
     reason.trim() &&
+    (!teleAdvice || (ownerState && teleAdviceAgreed)) &&
     appointmentNotePreflight.ok &&
     !book.isPending,
   );
@@ -198,7 +209,12 @@ export default function PublicBookingPage() {
       },
       pet: { name: petName.trim(), species },
       reason: reason.trim(),
-      intake,
+      intake: submittedIntake,
+      ownerState: teleAdvice ? ownerState : undefined,
+      teleAdviceConsent:
+        teleAdvice && teleAdviceAgreed
+          ? { accepted: true, version: teleAdvice.consentVersion }
+          : undefined,
       website,
     });
   }
@@ -620,7 +636,9 @@ export default function PublicBookingPage() {
               htmlFor={reasonFieldId}
               className="block text-sm font-medium text-gray-700 mb-1.5"
             >
-              What's this visit about?
+              {teleAdvice
+                ? "What topics would you like to learn about?"
+                : "What's this visit about?"}
             </label>
             <textarea
               id={reasonFieldId}
@@ -629,17 +647,68 @@ export default function PublicBookingPage() {
               required
               rows={3}
               maxLength={BOOKING_REASON_MAX_LENGTH}
-              placeholder="Tell us a little about what your pet needs"
+              placeholder={
+                teleAdvice
+                  ? "For example: what acupuncture involves, food therapy basics, senior pet comfort at home"
+                  : "Tell us a little about what your pet needs"
+              }
               className="w-full resize-none rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
             />
           </div>
 
-          <PrevisitIntakeFields
-            enabledFieldKeys={data.intakeFieldKeys}
-            value={intake}
-            onChange={setIntake}
-            disabled={book.isPending}
-          />
+          {teleAdvice ? (
+            <div className="space-y-4 rounded-lg border border-amber-200 bg-amber-50 p-4">
+              <p className="text-sm font-semibold text-amber-900">
+                About tele-advice
+              </p>
+              <p className="text-sm text-amber-900">{teleAdvice.disclaimer}</p>
+              <div>
+                <label
+                  htmlFor={ownerStateFieldId}
+                  className="block text-sm font-medium text-gray-700 mb-1.5"
+                >
+                  State you live in
+                </label>
+                <select
+                  id={ownerStateFieldId}
+                  value={ownerState}
+                  onChange={(e) => setOwnerState(e.target.value)}
+                  required
+                  className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                >
+                  <option value="" disabled>
+                    Choose a state
+                  </option>
+                  {US_STATES.map((state) => (
+                    <option key={state.code} value={state.code}>
+                      {state.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <label className="flex items-start gap-2 text-sm text-gray-800">
+                <input
+                  type="checkbox"
+                  checked={teleAdviceAgreed}
+                  onChange={(e) => setTeleAdviceAgreed(e.target.checked)}
+                  required
+                  className="mt-0.5 h-4 w-4 shrink-0"
+                />
+                <span>
+                  {ownerState
+                    ? teleAdviceConsentText(ownerState)
+                    : teleAdviceConsentText("").replace(/ I am located in \.$/, "")}
+                </span>
+              </label>
+            </div>
+          ) : (
+            <PrevisitIntakeFields
+              enabledFieldKeys={data.intakeFieldKeys}
+              value={intake}
+              onChange={setIntake}
+              disabled={book.isPending}
+            />
+          )}
           {intakeLengthError ? (
             <p className="text-sm text-red-600" role="alert">
               {intakeLengthError}
