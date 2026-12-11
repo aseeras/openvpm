@@ -256,6 +256,14 @@ jobs:
           REMINDER_POLICY_DB_INTEGRATION: "1"
         run: pnpm --filter @openpims/web exec vitest run lib/messaging/__tests__/appointment-reminder-eligibility.integration.test.ts
 
+      # New callers become clients from Quo call summaries. Prove against real
+      # PostgreSQL that formatted phone numbers match, retries never duplicate
+      # a client, and spoken SMS consent is recorded and revoked.
+      - name: Execute caller-to-client SQL
+        env:
+          QUO_CALLER_CLIENTS_DB_INTEGRATION: "1"
+        run: pnpm --filter @openpims/web exec vitest run lib/messaging/__tests__/quo-caller-clients.integration.test.ts
+
       - name: Prove tenant/RLS pool-reuse isolation
         run: pnpm --filter @openpims/db db:rls:test
 
