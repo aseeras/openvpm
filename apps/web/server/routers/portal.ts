@@ -74,7 +74,7 @@ import {
   takeAppointmentSchedulingLock,
 } from "@/lib/scheduling/location";
 import { normalizePortalBrandColor } from "@/lib/portal/branding";
-import { licensureSettings } from "@/lib/telehealth/tele-advice";
+import { licensureSettings, lowerFirstWord } from "@/lib/telehealth/tele-advice";
 
 /**
  * Tele-advice types are requested from the public form, which records the
@@ -272,7 +272,11 @@ async function practiceTimeZone(
 async function practiceTimeZoneAndTeleAdviceTypes(
   db: any,
   practiceId: string,
-): Promise<{ timezone: string | null; teleAdviceTypeIds: string[] }> {
+): Promise<{
+  timezone: string | null;
+  teleAdviceTypeIds: string[];
+  teleAdviceLabel: string;
+}> {
   const [practice] = await db
     .select({ timezone: practices.timezone, settings: practices.settings })
     .from(practices)
@@ -281,9 +285,11 @@ async function practiceTimeZoneAndTeleAdviceTypes(
   if (!practice) {
     throw invalidPortalLink();
   }
+  const { teleAdvice } = licensureSettings(practice.settings);
   return {
     timezone: practice.timezone ?? null,
-    teleAdviceTypeIds: licensureSettings(practice.settings).teleAdvice.typeIds,
+    teleAdviceTypeIds: teleAdvice.typeIds,
+    teleAdviceLabel: teleAdvice.label,
   };
 }
 
@@ -1529,7 +1535,7 @@ export const portalRouter = createRouter({
 
       const client = await getClientForPortalSession(ctx.db, ctx.portalClient);
       await assertPortalWriteAccess(ctx.db, client.practiceId, "booking");
-      const { timezone, teleAdviceTypeIds } =
+      const { timezone, teleAdviceTypeIds, teleAdviceLabel } =
         await practiceTimeZoneAndTeleAdviceTypes(ctx.db, client.practiceId);
 
       // Verify the patient belongs to this client.
@@ -1602,7 +1608,7 @@ export const portalRouter = createRouter({
         throw new TRPCError({
           code: "BAD_REQUEST",
           message:
-            "Please request tele-advice from the clinic's online request form, or call the clinic.",
+            `Please request ${lowerFirstWord(teleAdviceLabel)} from the clinic's online request form, or call the clinic.`,
         });
       }
       const typeId = type.id;

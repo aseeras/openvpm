@@ -17,10 +17,11 @@
  *   videoFirstStates  licensed states where the practice starts care over
  *                     video, so a pet there needs no in-person visit first.
  *                     Codes outside licensedStates are ignored.
- *   teleAdvice        { typeIds, requirePaidInvoice }: the appointment types
- *                     that are education-only tele-advice sessions, and
+ *   teleAdvice        { typeIds, requirePaidInvoice, label }: the appointment
+ *                     types that are education-only tele-advice sessions,
  *                     whether the session's invoice must be paid before the
- *                     owner can enter the video waiting room.
+ *                     owner can enter the video waiting room, and the name
+ *                     owners see for the service (default "Tele-advice").
  *
  * Nothing here is legal advice. Each practice decides its own scope.
  */
@@ -123,7 +124,18 @@ export interface LicensureSettings {
   teleAdvice: {
     typeIds: string[];
     requirePaidInvoice: boolean;
+    /** The name owners see for the service, e.g. "Nationwide Advice". */
+    label: string;
   };
+}
+
+/** Name shown to owners when a practice hasn't chosen its own. */
+export const DEFAULT_TELE_ADVICE_LABEL = "Tele-advice";
+
+function teleAdviceLabel(value: unknown): string {
+  if (typeof value !== "string") return DEFAULT_TELE_ADVICE_LABEL;
+  const cleaned = value.replace(/\s+/g, " ").trim();
+  return cleaned && cleaned.length <= 40 ? cleaned : DEFAULT_TELE_ADVICE_LABEL;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -168,6 +180,7 @@ export function licensureSettings(practiceSettings: unknown): LicensureSettings 
     teleAdvice: {
       typeIds,
       requirePaidInvoice: teleAdviceRaw.requirePaidInvoice === true,
+      label: teleAdviceLabel(teleAdviceRaw.label),
     },
   };
 }
@@ -235,17 +248,27 @@ export function needsLocationConfirmation(
   );
 }
 
+/**
+ * "Tele-advice" reads as "tele-advice" mid-sentence; a multi-word name such
+ * as "Nationwide Advice" is a proper name and keeps its capitals.
+ */
+export function lowerFirstWord(label: string): string {
+  return /\s/.test(label) ? label : label.charAt(0).toLowerCase() + label.slice(1);
+}
+
 /** Shown on the request form, booking confirmation and video page. */
 export function teleAdviceDisclaimer(input: {
   practiceName: string;
   licensedStates: readonly string[];
+  label?: string;
 }): string {
+  const label = input.label ?? DEFAULT_TELE_ADVICE_LABEL;
   const licensed = input.licensedStates.length
     ? ` Our veterinarians are licensed in ${stateListLabel(input.licensedStates)} only.`
     : "";
   return (
-    `${input.practiceName} tele-advice is general education, not veterinary care.${licensed}` +
-    " A tele-advice session does not create a veterinarian-client-patient relationship." +
+    `${input.practiceName} ${lowerFirstWord(label)} is general education, not veterinary care.${licensed}` +
+    ` A ${lowerFirstWord(label)} session does not create a veterinarian-client-patient relationship.` +
     " We will not examine, diagnose or treat your pet, recommend medications, herbs, supplements or doses for your pet, or review your pet's medical records." +
     " Information shared is general and may not apply to your pet. Always consult your own licensed veterinarian about your pet's health." +
     " If your pet has an emergency, contact your nearest emergency veterinary hospital now."

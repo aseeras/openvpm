@@ -48,6 +48,7 @@ import {
   needsLocationConfirmation,
   stateListLabel,
   teleAdviceDisclaimer,
+  lowerFirstWord,
   TELE_ADVICE_JOIN_EARLY_MS,
   TELE_ADVICE_JOIN_LATE_MS,
   TELE_ADVICE_REASON,
@@ -333,11 +334,13 @@ export const portalTelehealthRouter = createRouter({
       accepting: practice.accepting,
       reasons: TELEHEALTH_REASONS,
       teleAdviceReason: TELE_ADVICE_REASON,
+      teleAdviceLabel: practice.licensure.teleAdvice.label,
       teleAdviceDisclaimer:
         practice.licensure.teleAdvice.typeIds.length > 0
           ? teleAdviceDisclaimer({
               practiceName: practice.name,
               licensedStates: practice.licensure.licensedStates,
+              label: practice.licensure.teleAdvice.label,
             })
           : null,
       // Where pet-specific video care is allowed, for the owner's
@@ -530,14 +533,14 @@ export const portalTelehealthRouter = createRouter({
           throw new TRPCError({
             code: "FORBIDDEN",
             message:
-              "We don't see a tele-advice session booked for this pet right now. Please check the time on your confirmation or call the clinic.",
+              `We don't see a ${lowerFirstWord(licensure.teleAdvice.label)} session booked for this pet right now. Please check the time on your confirmation or call the clinic.`,
           });
         }
         if (licensure.teleAdvice.requirePaidInvoice && !session.paid) {
           throw new TRPCError({
             code: "PRECONDITION_FAILED",
             message:
-              "Please pay for your tele-advice session first. You'll find it under Invoices in your portal.",
+              `Please pay for your ${lowerFirstWord(licensure.teleAdvice.label)} session first. You'll find it under Invoices in your portal.`,
           });
         }
         appointmentId = session.appointmentId;

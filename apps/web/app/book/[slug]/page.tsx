@@ -19,7 +19,11 @@ import {
   formatBookingTime,
 } from "@/lib/booking/public-form";
 import { portalBookingReasonForService, portalBookingTypeForService } from "@/lib/portal/booking";
-import { teleAdviceConsentText, US_STATES } from "@/lib/telehealth/tele-advice";
+import {
+  lowerFirstWord,
+  teleAdviceConsentText,
+  US_STATES,
+} from "@/lib/telehealth/tele-advice";
 
 function dateInputValue(d: Date): string {
   return d.toISOString().slice(0, 10);
@@ -659,7 +663,7 @@ export default function PublicBookingPage() {
           {teleAdvice ? (
             <div className="space-y-4 rounded-lg border border-amber-200 bg-amber-50 p-4">
               <p className="text-sm font-semibold text-amber-900">
-                About tele-advice
+                About {lowerFirstWord(teleAdvice.label)}
               </p>
               <p className="text-sm text-amber-900">{teleAdvice.disclaimer}</p>
               <div>

@@ -162,6 +162,7 @@ export const telehealthRouter = createRouter({
         configured: telehealthVideoConfigured(),
         accepting: telehealthSettings(practice?.settings).accepting,
         licensedStatesLabel: stateListLabel(licensure.licensedStates),
+        teleAdviceLabel: licensure.teleAdvice.label,
         open: labelled.filter(
           (row) => row.status === "waiting" || row.status === "in_call",
         ),

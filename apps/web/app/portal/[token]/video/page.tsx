@@ -1,5 +1,6 @@
 "use client";
 
+import { lowerFirstWord } from "@/lib/telehealth/tele-advice";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -279,7 +280,7 @@ export default function PortalVideoVisitPage() {
                         </span>
                       ) : pet.access === "teleadvice" ? (
                         <span className="block text-[11px] font-semibold leading-tight" style={{ color: ZP.muted }}>
-                          Tele-advice session booked
+                          {data.teleAdviceLabel} session booked
                         </span>
                       ) : null}
                     </span>
@@ -310,7 +311,9 @@ export default function PortalVideoVisitPage() {
                       borderColor: on ? ZP.ink : "#C4DDF2",
                     }}
                   >
-                    {item}
+                    {item === data.teleAdviceReason
+                      ? `${data.teleAdviceLabel} (education only)`
+                      : item}
                   </button>
                 );
               })}
@@ -337,7 +340,7 @@ export default function PortalVideoVisitPage() {
           ) : null}
           {paymentDue ? (
             <div role="status" className="rounded-2xl p-3.5 text-[13px] font-semibold" style={{ backgroundColor: ZP.sunSoft, color: ZP.sunInk }}>
-              Please pay for your tele-advice session first.{" "}
+              Please pay for your {lowerFirstWord(data.teleAdviceLabel)} session first.{" "}
               <Link href="/portal/invoices" className="underline">Go to Invoices</Link>
             </div>
           ) : null}
@@ -369,7 +372,7 @@ export default function PortalVideoVisitPage() {
         <StickyFooter>
           <div className="flex items-baseline justify-between">
             <span className="text-sm font-bold" style={{ color: ZP.muted }}>
-              {teleAdvice ? "Tele-advice · general education" : TELEHEALTH_VISIT_LABEL}
+              {teleAdvice ? `${data.teleAdviceLabel} · general education` : TELEHEALTH_VISIT_LABEL}
             </span>
             <span className="text-base font-black">{teleAdvice ? "Booked" : TELEHEALTH_FEE_LABEL}</span>
           </div>

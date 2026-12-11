@@ -581,6 +581,32 @@ describe("public booking", () => {
       );
     });
 
+    it("uses the practice's own name for the service", async () => {
+      const { db } = createDb({
+        selectResults: [
+          [
+            {
+              ...pageRow(),
+              practice: practiceRow({
+                settings: {
+                  telehealth: {
+                    ...TELE_SETTINGS.telehealth,
+                    teleAdvice: { typeIds: [TYPE_A], label: "Nationwide Advice" },
+                  },
+                },
+              }),
+            },
+          ],
+          [{ id: TYPE_A, name: "Nationwide Advice, 30 min", durationMinutes: 30 }],
+        ],
+      });
+      const page = await publicCaller(db).getPage({ slug: "test-clinic" });
+      expect(page.teleAdvice?.label).toBe("Nationwide Advice");
+      expect(page.teleAdvice?.disclaimer).toContain(
+        "Test Clinic Nationwide Advice is general education",
+      );
+    });
+
     it("needs the owner's state and agreement before anything is saved", async () => {
       vi.useFakeTimers();
       vi.setSystemTime(new Date("2026-07-19T12:00:00Z"));
