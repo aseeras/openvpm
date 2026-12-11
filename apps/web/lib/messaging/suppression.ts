@@ -162,8 +162,8 @@ async function revokeSmsConsentAfterLock(
         eq(clients.practiceId, opts.practiceId),
         isNull(clients.deletedAt),
         or(
-          sql`regexp_replace(${clients.phone}, '\D', '', 'g') = ${fullDigits}`,
-          sql`regexp_replace(${clients.phone}, '\D', '', 'g') = ${nationalDigits}`,
+          sql`regexp_replace(${clients.phone}, '[^0-9]', '', 'g') = ${fullDigits}`,
+          sql`regexp_replace(${clients.phone}, '[^0-9]', '', 'g') = ${nationalDigits}`,
         ),
       ),
     )

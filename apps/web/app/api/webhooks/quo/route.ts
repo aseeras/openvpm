@@ -14,6 +14,7 @@ import {
   logQuoCallActivity,
   openVpmSentThroughQuo,
 } from "@/lib/messaging/quo-calls";
+import { syncQuoCallerToClients } from "@/lib/messaging/quo-caller-clients";
 import { verifyQuoWebhook } from "@/lib/messaging/quo-signature";
 import {
   ingestSmsProviderEvent,
@@ -32,7 +33,9 @@ export const dynamic = "force-dynamic";
  *   OpenVPM sent through Quo (texts staff send from the Quo app are ignored)
  * - call.completed / call.voicemail.completed → a phone entry in the inbox
  * - call.summary.completed → Quo's call summary (and what callers told Quo's
- *   AI agent) as a phone entry in the inbox
+ *   AI agent) as a phone entry in the inbox; when the practice turned it on,
+ *   a new caller also becomes a client marked for review, and a spoken answer
+ *   to "may we text you?" is recorded as SMS consent
  */
 
 const DELIVERY_EVENTS = new Set([
@@ -312,6 +315,21 @@ export async function POST(request: Request) {
       quoLink,
     });
     console.log("[quo] call activity", { type: eventType, result: logged });
+    if (logged !== "unrouted") {
+      const occurredAt = date(payload.createdAt);
+      after(async () => {
+        const result = await syncQuoCallerToClients({
+          callId,
+          phoneNumberId,
+          externalPhone,
+          summary,
+          nextSteps,
+          details,
+          occurredAt,
+        });
+        console.log("[quo] caller client", result);
+      });
+    }
     return ok();
   }
 

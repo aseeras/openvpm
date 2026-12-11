@@ -116,8 +116,8 @@ export function normalizedClientPhoneCondition(e164: string): SQL | null {
       ? fullDigits.slice(1)
       : fullDigits;
   return or(
-    sql`regexp_replace(${clients.phone}, '\D', '', 'g') = ${fullDigits}`,
-    sql`regexp_replace(${clients.phone}, '\D', '', 'g') = ${nationalDigits}`,
+    sql`regexp_replace(${clients.phone}, '[^0-9]', '', 'g') = ${fullDigits}`,
+    sql`regexp_replace(${clients.phone}, '[^0-9]', '', 'g') = ${nationalDigits}`,
   )!;
 }
 

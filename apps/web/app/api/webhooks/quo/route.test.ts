@@ -12,6 +12,9 @@ const mocks = vi.hoisted(() => ({
   })),
   logQuoCallActivity: vi.fn(async (_activity: unknown) => "logged"),
   openVpmSentThroughQuo: vi.fn(async (_id: string) => true),
+  syncQuoCallerToClients: vi.fn(async (_call: unknown) => ({
+    outcome: "created",
+  })),
   replyToInboundTextLater: vi.fn(async (_input: unknown) => "drafted"),
   after: vi.fn((task: () => unknown) => {
     void task();
@@ -33,6 +36,10 @@ vi.mock("@/lib/messaging/sms-provider-events", () => ({
 vi.mock("@/lib/messaging/quo-calls", () => ({
   logQuoCallActivity: mocks.logQuoCallActivity,
   openVpmSentThroughQuo: mocks.openVpmSentThroughQuo,
+}));
+
+vi.mock("@/lib/messaging/quo-caller-clients", () => ({
+  syncQuoCallerToClients: mocks.syncQuoCallerToClients,
 }));
 
 const { POST } = await import("./route");
@@ -281,6 +288,19 @@ describe("Quo webhook", () => {
         handledByAiAgent: true,
         summary: ["Caller wants a visit."],
         nextSteps: ["Call back."],
+        details: [
+          { name: "Name", value: "Jane" },
+          { name: "Pets", value: "2" },
+        ],
+      }),
+    );
+    // New callers may become clients, after the response is sent.
+    expect(mocks.syncQuoCallerToClients).toHaveBeenCalledTimes(1);
+    expect(mocks.syncQuoCallerToClients).toHaveBeenCalledWith(
+      expect.objectContaining({
+        callId: "AC-call",
+        phoneNumberId: "PN1",
+        externalPhone: "+15555550199",
         details: [
           { name: "Name", value: "Jane" },
           { name: "Pets", value: "2" },
