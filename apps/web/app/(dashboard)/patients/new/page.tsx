@@ -323,6 +323,15 @@ function NewPatientForm() {
                   )}
                 </div>
               )}
+              {trimmedClientSearch && !showClientDropdown && (
+                <p
+                  className="mt-1 text-xs text-amber-700"
+                  data-testid="owner-not-selected-hint"
+                >
+                  Pick the owner from the list to continue. If they are not
+                  listed, add them under Clients first.
+                </p>
+              )}
             </div>
           )}
         </div>
@@ -453,6 +462,18 @@ function NewPatientForm() {
             Cancel
           </Button>
         </div>
+        {!canSubmit && (
+          <p
+            className="text-xs text-muted-foreground"
+            data-testid="create-patient-missing"
+          >
+            {!form.clientId
+              ? "To create the patient, pick the owner from the client list."
+              : !form.name.trim()
+                ? "To create the patient, enter the patient name."
+                : "Check the field lengths above."}
+          </p>
+        )}
       </form>
     </div>
   );
