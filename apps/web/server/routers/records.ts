@@ -4625,6 +4625,7 @@ export const recordsRouter = createRouter({
           mimeType: files.mimeType,
           fileSizeBytes: files.fileSizeBytes,
           category: files.category,
+          source: files.source,
           appointmentId: files.appointmentId,
           createdAt: files.createdAt,
           consentTitle: consentRequests.title,
@@ -4665,7 +4666,7 @@ export const recordsRouter = createRouter({
 
   /**
    * The practice's consent form library, seeded from the starter set on
-   * first read. The insert is idempotent (unique practice+slug, conflicts
+   * first read and topped up when the starter set grows. The insert is idempotent (unique practice+slug, conflicts
    * ignored), so concurrent first reads cannot duplicate forms and
    * practices that predate the library pick it up with no data migration.
    */
@@ -4692,13 +4693,21 @@ export const recordsRouter = createRouter({
         .orderBy(consentForms.sortOrder)
         .limit(100);
 
+    // Forms added to the starter library after a practice was first seeded
+    // are added too. The unique practice+slug index means a form the
+    // practice already has, edited, deactivated, or deleted is never
+    // replaced or brought back.
     const existing = await listForms();
-    if (existing.length > 0) return existing;
+    const existingSlugs = new Set(existing.map((form) => form.slug));
+    const missing = CONSENT_FORM_LIBRARY.filter(
+      (form) => !existingSlugs.has(form.slug),
+    );
+    if (missing.length === 0) return existing;
 
     await ctx.db
       .insert(consentForms)
       .values(
-        CONSENT_FORM_LIBRARY.map((form) => ({
+        missing.map((form) => ({
           practiceId: ctx.practiceId,
           slug: form.slug,
           title: form.title,

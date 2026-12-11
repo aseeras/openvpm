@@ -112,6 +112,11 @@ export function CapturePhotos({
                   <p className="mt-1 text-sm text-muted-foreground">
                     Scan with any phone. The code works for 30 minutes.
                   </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    You can also text the link below to an owner. The phone
+                    page takes pet photos and, under Records, paper records,
+                    X-ray printouts, or PDFs. Records go to Documents.
+                  </p>
                 </div>
                 <button
                   type="button"

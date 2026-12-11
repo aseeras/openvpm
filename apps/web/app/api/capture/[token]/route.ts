@@ -57,6 +57,8 @@ const IP_WINDOW_MS = 10 * 60 * 1000;
 
 const MAX_FILE_NAME_LENGTH = 255;
 const CAPTURE_FILE_CATEGORY = PATIENT_PHOTO_CATEGORY;
+/** Paper records and X-ray printouts photographed on a phone, or PDFs. */
+const CAPTURE_RECORD_CATEGORY = "documents";
 const CAPTURE_SESSION_FILE_LIMIT = 20;
 const IDEMPOTENCY_KEY_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -222,11 +224,26 @@ async function handlePost(
       );
     }
 
-    // ---------- Validate MIME type (images only for capture) ----------
+    // The phone page sends kind=record for paper records, X-ray printouts,
+    // and PDFs; those land in Documents. Anything else is a patient photo.
+    const isRecord = formData.get("kind") === "record";
+    const captureCategory = isRecord
+      ? CAPTURE_RECORD_CATEGORY
+      : CAPTURE_FILE_CATEGORY;
+
+    // ---------- Validate MIME type ----------
     const mimeType = file.type;
-    if (!mimeType.startsWith("image/") || !isAllowedUploadMimeType(mimeType)) {
+    const typeAllowed =
+      isAllowedUploadMimeType(mimeType) &&
+      (mimeType.startsWith("image/") ||
+        (isRecord && mimeType === "application/pdf"));
+    if (!typeAllowed) {
       return NextResponse.json(
-        { error: "Capture uploads must be JPG, PNG, or WebP images" },
+        {
+          error: isRecord
+            ? "Records must be JPG, PNG, or WebP photos, or PDF files"
+            : "Capture uploads must be JPG, PNG, or WebP images",
+        },
         { status: 400 },
       );
     }
@@ -344,7 +361,7 @@ async function handlePost(
             mimeType,
             fileSizeBytes: buffer.length,
             checksumSha256,
-            category: CAPTURE_FILE_CATEGORY,
+            category: captureCategory,
             source,
             entityType: "patient",
             entityId: session.patientId,

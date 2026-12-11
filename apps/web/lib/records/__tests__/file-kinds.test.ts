@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   CONSENT_FILE_CATEGORY,
   PATIENT_PHOTO_CATEGORY,
+  patientFileDescription,
+  patientFileIsDownloadOnly,
   patientFileKind,
   patientFileLabel,
 } from "../file-kinds";
@@ -85,5 +87,47 @@ describe("patientFileLabel", () => {
 describe("external patient documents", () => {
   it.each(["documents", "lab-results"])("keeps scanned %s in Documents instead of Photos", (category) => {
     expect(patientFileKind({ category, mimeType: "image/png" })).toBe("document");
+  });
+});
+
+describe("patientFileDescription", () => {
+  it("says who sent an outside record and what kind of file it is", () => {
+    expect(
+      patientFileDescription({
+        category: "documents",
+        mimeType: "application/pdf",
+        source: "portal:5f0c1a52-1d7f-4b55-9a0e-6cc7b4a9a001",
+      })
+    ).toBe("External record · Sent by owner in the portal");
+    expect(
+      patientFileDescription({
+        category: "documents",
+        mimeType: "application/dicom",
+        source: "external_record",
+      })
+    ).toBe("X-ray / imaging file (DICOM)");
+    expect(
+      patientFileDescription({
+        category: "documents",
+        mimeType: "image/jpeg",
+        source: "capture:5f0c1a52-1d7f-4b55-9a0e-6cc7b4a9a001",
+      })
+    ).toBe("External record · Phone capture");
+    expect(
+      patientFileDescription({ category: "lab-results", mimeType: "application/pdf" })
+    ).toBe("Lab report");
+    expect(
+      patientFileDescription({
+        category: CONSENT_FILE_CATEGORY,
+        mimeType: "application/pdf",
+        consentSignerName: "Sam Owner",
+      })
+    ).toBe("Signed consent · Signed by Sam Owner");
+  });
+
+  it("offers imaging and archive files as downloads only", () => {
+    expect(patientFileIsDownloadOnly({ mimeType: "application/dicom" })).toBe(true);
+    expect(patientFileIsDownloadOnly({ mimeType: "application/zip" })).toBe(true);
+    expect(patientFileIsDownloadOnly({ mimeType: "application/pdf" })).toBe(false);
   });
 });

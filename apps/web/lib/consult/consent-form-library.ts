@@ -178,4 +178,20 @@ export const CONSENT_FORM_LIBRARY: ConsentFormSeed[] = [
       "I am the owner of this pet, or I am allowed to make this request for this pet.",
     ].join("\n"),
   },
+  {
+    slug: "records-request",
+    title: "Records request to previous vet",
+    sortOrder: 10,
+    body: [
+      "I ask my pet's previous veterinarian to send a copy of my pet's medical records to this clinic.",
+      "",
+      "Previous clinic (staff: fill in name and phone or email): ____",
+      "",
+      "Please include: exam and visit notes, vaccine history, lab results, medications, and X-rays or other imaging (image files or a share link if you have them).",
+      "",
+      "Send the records to this clinic at (staff: fill in email): ____",
+      "",
+      "I am the owner of this pet, or I am allowed to make this request for this pet.",
+    ].join("\n"),
+  },
 ];

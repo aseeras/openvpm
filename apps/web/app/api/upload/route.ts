@@ -8,14 +8,16 @@ import { withSystem, withTenant } from "@/lib/tenant-db";
 import { hasBlankConfiguredNextAuthSecret } from "@/lib/auth-secret";
 import { billingEnforced, hasHostedFullAccess } from "@/lib/billing/plans";
 import {
-  ALLOWED_UPLOAD_MIME_TYPES,
   isAllowedUploadMimeType,
+  normalizeUploadMimeType,
+  PATIENT_DOCUMENT_MIME_TYPES,
   uploadBytesMatchMimeType,
 } from "@/lib/upload-security";
 import {
   UPLOAD_REQUEST_MAX_BYTES,
   UPLOAD_FILE_MAX_BYTES,
   PATIENT_DOCUMENT_MAX_BYTES,
+  PATIENT_DOCUMENT_MAX_MB,
   uploadRequestContentLengthTooLarge,
 } from "@/lib/upload-limits";
 import { readRequestBytesWithLimit } from "@/lib/request-body";
@@ -263,39 +265,38 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      // ---------- Validate MIME type ----------
-      const mimeType = file.type;
-      if (!isAllowedUploadMimeType(mimeType)) {
-        return NextResponse.json(
-          {
-            error: `File type not allowed. Accepted: ${Object.keys(ALLOWED_UPLOAD_MIME_TYPES).join(", ")}`,
-          },
-          { status: 400 },
-        );
-      }
-      if (
-        (dashboardCategory === "branding" || dashboardCategory === "patient-photos") &&
-        !mimeType.startsWith("image/")
-      ) {
-        return NextResponse.json(
-          { error: "Dashboard uploads must be image files" },
-          { status: 400 },
-        );
-      }
-
       // ---------- Validate size ----------
       const isPatientDocument = dashboardCategory === "documents" || dashboardCategory === "lab-results";
       const maxFileBytes = isPatientDocument ? PATIENT_DOCUMENT_MAX_BYTES : UPLOAD_FILE_MAX_BYTES;
       if (file.size > maxFileBytes) {
         return NextResponse.json(
           { error: isPatientDocument
-              ? "Document exceeds 4 MB. Compress the file or split large records into smaller PDFs."
+              ? `Document exceeds ${PATIENT_DOCUMENT_MAX_MB} MB. Compress the file or split large records into smaller files.`
               : "File exceeds maximum size of 10 MB" },
           { status: 400 },
         );
       }
 
       const buffer = Buffer.from(await file.arrayBuffer());
+
+      // ---------- Validate MIME type ----------
+      // Imaging exports (DICOM, zipped studies) often arrive with no browser
+      // type; resolve them from the name and bytes, then verify the bytes.
+      const mimeType = normalizeUploadMimeType(file.type, file.name, buffer);
+      const allowedForCategory = isPatientDocument
+        ? (PATIENT_DOCUMENT_MIME_TYPES as readonly string[]).includes(mimeType)
+        : isAllowedUploadMimeType(mimeType) && mimeType.startsWith("image/");
+      if (!allowedForCategory) {
+        return NextResponse.json(
+          {
+            error: isPatientDocument
+              ? "File type not allowed. Accepted: PDF, JPG, PNG, WebP, DICOM (.dcm), or ZIP."
+              : "Dashboard uploads must be JPG, PNG, or WebP images",
+          },
+          { status: 400 },
+        );
+      }
+
       if (!uploadBytesMatchMimeType(mimeType, buffer)) {
         return NextResponse.json(
           { error: "File contents do not match the declared file type" },

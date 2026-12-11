@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { EmptyState } from "@/components/common/empty-state";
+import { SendRecordsCard } from "@/components/portal/send-records-card";
 import { PATIENT_SPECIES_EMOJI } from "@/lib/patients/species";
 import {
   calculatePortalAge,
@@ -245,6 +246,8 @@ export default function PetDetailPage() {
           </ul>
         </div>
       )}
+
+      <SendRecordsCard petId={data.id} petName={data.name} />
 
       {/* Tabs */}
       <div className="border-b border-gray-200 mb-6">

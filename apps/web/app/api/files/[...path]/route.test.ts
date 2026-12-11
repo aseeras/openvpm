@@ -90,7 +90,7 @@ vi.mock("@/lib/tenant-db", () => ({
 }));
 
 const { GET } = await import("./route");
-const { UPLOAD_FILE_MAX_BYTES } = await import("@/lib/upload-limits");
+const { STORED_FILE_MAX_BYTES } = await import("@/lib/upload-limits");
 
 function fileRequest(path: string) {
   return new Request(`https://openvpm.test/api/files/${path}`) as never;
@@ -126,7 +126,7 @@ describe("file proxy response headers", () => {
     expect(mocks.withSystem).toHaveBeenCalledTimes(1);
     expect(mocks.readPrimaryObject).toHaveBeenCalledWith(
       `${mocks.practiceId}/branding/logo.png`,
-      { maxBytes: UPLOAD_FILE_MAX_BYTES },
+      { maxBytes: STORED_FILE_MAX_BYTES },
     );
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toBe("image/png");
@@ -326,7 +326,7 @@ describe("file proxy response headers", () => {
     expect(mocks.readReplicaObject).toHaveBeenCalledWith(
       "attachments/v1/practice/file/checksum",
       {
-        maxBytes: UPLOAD_FILE_MAX_BYTES,
+        maxBytes: STORED_FILE_MAX_BYTES,
         versionId: "replica-version-1",
       },
     );
@@ -425,7 +425,7 @@ describe("file proxy response headers", () => {
     });
     expect(mocks.readPrimaryObject).toHaveBeenCalledWith(
       `${mocks.practiceId}/documents/lab.pdf`,
-      { maxBytes: UPLOAD_FILE_MAX_BYTES },
+      { maxBytes: STORED_FILE_MAX_BYTES },
     );
   });
 
