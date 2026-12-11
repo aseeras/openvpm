@@ -8,6 +8,7 @@ import {
   requireRole,
 } from "../trpc";
 import {
+  apiKeys,
   clinicalRecordCorrections,
   files,
   patientAllergies,
@@ -20,6 +21,7 @@ import {
 } from "@openpims/db";
 import type { Database } from "@openpims/db/client";
 import { AgentNotConfiguredError } from "@/lib/agent";
+import { EKO_IMPORT_SCOPE, generateApiKey } from "@/lib/api-auth";
 import { rateLimit } from "@/lib/rate-limit";
 import { recordUsage } from "@/lib/billing/usage";
 import { readHostedAiAccess } from "@/lib/billing/ai-access";
@@ -99,6 +101,7 @@ const findingsInput = z.object({
   recordingSites: findingText,
   otherFindings: findingText,
   patientNameOnReport: z.string().trim().max(EKO_TEXT_MAX_LENGTH).nullable(),
+  ownerNameOnReport: z.string().trim().max(EKO_TEXT_MAX_LENGTH).nullish(),
 });
 
 async function loadPatient(db: Database, practiceId: string, patientId: string) {
@@ -201,7 +204,163 @@ async function assertAiAvailable(db: Database, practiceId: string) {
   }
 }
 
+/** At most a few phones per person; each key is shown once. */
+const MAX_IMPORT_KEYS_PER_USER = 5;
+
 export const cardiologyRouter = createRouter({
+  /** The signed-in staff member's own phone import keys (never the secret). */
+  listImportKeys: protectedProcedure
+    .use(requireRole("admin", "veterinarian", "technician"))
+    .query(({ ctx }) =>
+      ctx.db
+        .select({
+          id: apiKeys.id,
+          name: apiKeys.name,
+          keyPrefix: apiKeys.keyPrefix,
+          createdAt: apiKeys.createdAt,
+          lastUsedAt: apiKeys.lastUsedAt,
+        })
+        .from(apiKeys)
+        .where(
+          and(
+            eq(apiKeys.practiceId, ctx.practiceId),
+            eq(apiKeys.userId, ctx.user.id),
+            sql`${apiKeys.scopes} = ${JSON.stringify([EKO_IMPORT_SCOPE])}::jsonb`,
+            isNull(apiKeys.deletedAt),
+          ),
+        )
+        .orderBy(desc(apiKeys.createdAt)),
+    ),
+
+  /**
+   * Issue a personal key for the phone shortcut. It can only import Eko
+   * reports, acts as this staff member, and is returned exactly once.
+   */
+  createImportKey: protectedProcedure
+    .use(requireRole("admin", "veterinarian", "technician"))
+    .input(z.object({ name: z.string().trim().min(1).max(80) }))
+    .mutation(async ({ ctx, input }) => {
+      const existing = await ctx.db
+        .select({ id: apiKeys.id })
+        .from(apiKeys)
+        .where(
+          and(
+            eq(apiKeys.practiceId, ctx.practiceId),
+            eq(apiKeys.userId, ctx.user.id),
+            isNull(apiKeys.deletedAt),
+          ),
+        );
+      if (existing.length >= MAX_IMPORT_KEYS_PER_USER) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Remove an old phone before adding another.",
+        });
+      }
+      const { raw, prefix, hash } = await generateApiKey();
+      const [created] = await ctx.db
+        .insert(apiKeys)
+        .values({
+          practiceId: ctx.practiceId,
+          userId: ctx.user.id,
+          name: `Eko import: ${input.name}`,
+          scopes: [EKO_IMPORT_SCOPE],
+          keyPrefix: prefix,
+          keyHash: hash,
+        })
+        .returning({ id: apiKeys.id });
+      return { id: created!.id, key: raw };
+    }),
+
+  revokeImportKey: protectedProcedure
+    .use(requireRole("admin", "veterinarian", "technician"))
+    .input(z.object({ id: z.string().guid() }))
+    .mutation(async ({ ctx, input }) => {
+      const [revoked] = await ctx.db
+        .update(apiKeys)
+        .set({ deletedAt: new Date(), updatedAt: new Date() })
+        .where(
+          and(
+            eq(apiKeys.id, input.id),
+            eq(apiKeys.practiceId, ctx.practiceId),
+            eq(apiKeys.userId, ctx.user.id),
+            isNull(apiKeys.deletedAt),
+          ),
+        )
+        .returning({ id: apiKeys.id });
+      if (!revoked) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Key not found" });
+      }
+      return revoked;
+    }),
+
+  /** Eko files the phone shortcut could not match to one patient. */
+  listUnfiledEkoReports: protectedProcedure
+    .use(requireRole("admin", "veterinarian", "technician"))
+    .query(({ ctx }) =>
+      ctx.db
+        .select({
+          id: files.id,
+          fileName: files.fileName,
+          fileUrl: files.fileUrl,
+          mimeType: files.mimeType,
+          createdAt: files.createdAt,
+        })
+        .from(files)
+        .where(
+          and(
+            eq(files.practiceId, ctx.practiceId),
+            eq(files.entityType, "practice"),
+            eq(files.entityId, ctx.practiceId),
+            eq(files.source, EKO_VET_SOURCE),
+            eq(files.storageStatus, "available"),
+            isNull(files.deletedAt),
+          ),
+        )
+        .orderBy(desc(files.createdAt))
+        .limit(100),
+    ),
+
+  /** File unfiled Eko files to a patient's Documents. */
+  assignEkoReport: protectedProcedure
+    .use(requireRole("admin", "veterinarian", "technician"))
+    .input(
+      z.object({
+        fileIds: z.array(z.string().guid()).min(1).max(20),
+        patientId: z.string().guid(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      return ctx.db.transaction(async (tx) => {
+        await loadPatient(tx as unknown as Database, ctx.practiceId, input.patientId);
+        const moved = await tx
+          .update(files)
+          .set({
+            entityType: "patient",
+            entityId: input.patientId,
+            patientId: input.patientId,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              inArray(files.id, input.fileIds),
+              eq(files.practiceId, ctx.practiceId),
+              eq(files.entityType, "practice"),
+              eq(files.entityId, ctx.practiceId),
+              eq(files.source, EKO_VET_SOURCE),
+              isNull(files.deletedAt),
+            ),
+          )
+          .returning({ id: files.id });
+        if (moved.length !== new Set(input.fileIds).size) {
+          throw new TRPCError({
+            code: "CONFLICT",
+            message: "Some of these files were already filed. Refresh and try again.",
+          });
+        }
+        return { moved: moved.length };
+      });
+    }),
+
   /**
    * Read an Eko Vet+ PDF report into draft findings. Nothing is saved: the
    * clinician reviews and edits the values first.

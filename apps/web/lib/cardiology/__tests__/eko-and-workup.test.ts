@@ -176,3 +176,57 @@ describe("audio uploads", () => {
     ).toContain("Cardiac workup");
   });
 });
+
+import {
+  ekoImportIdempotencyKey,
+  matchEkoReport,
+  petNameMatches,
+  type MatchCandidate,
+} from "@/lib/cardiology/eko-auto-import";
+
+describe("automatic Eko filing", () => {
+  const pet = (over: Partial<MatchCandidate>): MatchCandidate => ({
+    patientId: "p1",
+    patientName: "Bear",
+    species: "canine",
+    ownerFirstName: "Jordan",
+    ownerLastName: "Smith",
+    daysFromVisit: null,
+    ...over,
+  });
+
+  it("matches on the first word of the pet name", () => {
+    expect(petNameMatches("Bear", "Bear (demo)")).toBe(true);
+    expect(petNameMatches("bear smith", "Bear")).toBe(true);
+    expect(petNameMatches("Bearington", "Bear")).toBe(false);
+  });
+
+  it("files a report to the only patient with that name", () => {
+    expect(matchEkoReport({ petName: "Bear", ownerName: null }, [pet({})])).toMatchObject({
+      kind: "matched",
+      patientId: "p1",
+    });
+  });
+
+  it("uses the owner surname, then a nearby visit, to break ties", () => {
+    const two = [pet({}), pet({ patientId: "p2", ownerLastName: "Lee" })];
+    expect(matchEkoReport({ petName: "Bear", ownerName: "Kim Lee" }, two)).toMatchObject({ patientId: "p2" });
+    const visit = [pet({ daysFromVisit: 0.2 }), pet({ patientId: "p2", ownerLastName: "Lee" })];
+    expect(matchEkoReport({ petName: "Bear", ownerName: null }, visit)).toMatchObject({ patientId: "p1" });
+  });
+
+  it("never guesses between two equal candidates", () => {
+    const two = [pet({}), pet({ patientId: "p2" })];
+    expect(matchEkoReport({ petName: "Bear", ownerName: null }, two).kind).toBe("unmatched");
+    expect(matchEkoReport({ petName: null, ownerName: null }, [pet({})]).kind).toBe("unmatched");
+    expect(matchEkoReport({ petName: "Max", ownerName: null }, []).kind).toBe("unmatched");
+  });
+
+  it("gives the same idempotency key for the same file and phone", () => {
+    const bytes = new Uint8Array([1, 2, 3]);
+    const a = ekoImportIdempotencyKey("key-1", bytes);
+    expect(a).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(ekoImportIdempotencyKey("key-1", bytes)).toBe(a);
+    expect(ekoImportIdempotencyKey("key-2", bytes)).not.toBe(a);
+  });
+});

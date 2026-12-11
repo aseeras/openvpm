@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { HeartPulse, Loader2, Upload } from "lucide-react";
 import { toast } from "sonner";
@@ -102,7 +103,10 @@ export function EkoReportImport({ patientId }: { patientId: string }) {
         In the Eko Vet+ app, share the exam&apos;s PDF report and heart sound
         recordings (save them to Files on a phone), then pick them all here.
         The sounds play in the chart, and AI reads the report so you can check
-        the findings before they go into Vitals.
+        the findings before they go into Vitals.{" "}
+        <Link href="/eko-reports" className="text-primary hover:underline">
+          Set up one-tap sharing from the iPhone
+        </Link>
       </p>
       <div className="mt-3 flex flex-wrap items-end gap-3">
         <label className="min-w-0 flex-1 space-y-1 text-xs font-medium">

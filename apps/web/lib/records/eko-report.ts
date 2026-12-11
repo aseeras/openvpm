@@ -35,6 +35,8 @@ export interface EkoReportFindings {
   otherFindings: string;
   /** Pet name printed on the report, used to catch a report filed on the wrong pet. */
   patientNameOnReport: string | null;
+  /** Owner name printed on the report, used to tell same-named pets apart. */
+  ownerNameOnReport?: string | null;
 }
 
 export function emptyEkoFindings(): EkoReportFindings {
@@ -118,6 +120,7 @@ export function parseEkoFindings(reply: string): EkoReportFindings | null {
     : null;
   const grade = murmurGrade(record.murmurGrade);
   const name = text(record.patientNameOnReport);
+  const owner = text(record.ownerNameOnReport);
   return {
     recordedOn: isoDate(record.recordedOn),
     heartRateBpm: wholeNumber(
@@ -135,6 +138,7 @@ export function parseEkoFindings(reply: string): EkoReportFindings | null {
     recordingSites: text(record.recordingSites),
     otherFindings: text(record.otherFindings),
     patientNameOnReport: name || null,
+    ownerNameOnReport: owner || null,
   };
 }
 
