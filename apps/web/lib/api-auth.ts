@@ -28,6 +28,8 @@ export interface ApiKeyContext {
   practiceId: string;
   apiKeyId: string;
   scopes: string[];
+  /** Set for a personal key that acts as one staff member. */
+  userId: string | null;
 }
 
 export type AuthResult =
@@ -306,9 +308,21 @@ export async function authenticateApiKey(
 
   return {
     ok: true,
-    ctx: { practiceId: matched.practiceId, apiKeyId: matched.id, scopes },
+    ctx: {
+      practiceId: matched.practiceId,
+      apiKeyId: matched.id,
+      scopes,
+      userId: matched.userId ?? null,
+    },
   };
 }
+
+/**
+ * Scope of a personal key that only imports digital stethoscope reports
+ * (for example from a phone share-sheet shortcut). Issued per staff member,
+ * never through the practice API key form.
+ */
+export const EKO_IMPORT_SCOPE = "eko-reports:write";
 
 /** Scopes a practice admin can grant to an API key. */
 export const API_SCOPES = [

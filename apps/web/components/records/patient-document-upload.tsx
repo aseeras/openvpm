@@ -42,7 +42,7 @@ export function PatientDocumentUpload({ patientId }: { patientId: string }) {
     const mimeType = normalizeUploadMimeType(file.type, file.name);
     const typeOk = mimeType === "" || (PATIENT_DOCUMENT_MIME_TYPES as readonly string[]).includes(mimeType);
     if (!typeOk || file.size > PATIENT_DOCUMENT_MAX_BYTES || file.size === 0) {
-      setError(`Choose a PDF, JPG, PNG, WebP, DICOM (.dcm), or ZIP file up to ${PATIENT_DOCUMENT_MAX_MB} MB. Compress or split larger files.`);
+      setError(`Choose a PDF, JPG, PNG, WebP, DICOM (.dcm), ZIP, or WAV/MP3/M4A sound file up to ${PATIENT_DOCUMENT_MAX_MB} MB. Compress or split larger files.`);
       return;
     }
     const current = attempt ?? { ...selectManagedUploadFile(null, file), category };
@@ -86,7 +86,7 @@ export function PatientDocumentUpload({ patientId }: { patientId: string }) {
     <div className="rounded-lg border border-border bg-card p-4">
       <h3 className="text-sm font-medium">Add a patient document</h3>
       <p className="mt-1 text-xs text-muted-foreground">
-        Attach previous records, referrals, X-rays, or external lab reports. PDF, JPG, PNG, WebP, DICOM (.dcm), or a zipped imaging study; up to {PATIENT_DOCUMENT_MAX_MB} MB per file. X-ray files are saved for download; ask the other clinic for JPG or PDF copies to view them here.
+        Attach previous records, referrals, X-rays, or external lab reports. PDF, JPG, PNG, WebP, DICOM (.dcm), a zipped imaging study, or a sound recording (WAV, MP3, M4A); up to {PATIENT_DOCUMENT_MAX_MB} MB per file. X-ray files are saved for download; ask the other clinic for JPG or PDF copies to view them here.
       </p>
       <div className="mt-3 flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-xs font-medium">

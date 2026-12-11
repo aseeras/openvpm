@@ -25,6 +25,7 @@ import {
   Receipt,
   Stethoscope,
   Sparkles,
+  HeartPulse,
 } from "lucide-react";
 import { toast } from "sonner";
 import Link from "next/link";
@@ -39,6 +40,9 @@ import { EmptyState } from "@/components/common/empty-state";
 import { Button } from "@/components/ui/button";
 import { PatientHistorySearch } from "@/components/patients/patient-history-search";
 import { PatientDocumentUpload } from "@/components/records/patient-document-upload";
+import { EkoReportImport } from "@/components/cardiology/eko-report-import";
+import { EkoFindingsReview } from "@/components/cardiology/eko-findings-review";
+import { HeartSoundPlayer } from "@/components/cardiology/heart-sound-player";
 import { CapturePhotos } from "@/components/records/capture-photos";
 import { ConsentSign } from "@/components/records/consent-sign";
 import { OwnerCheckInCard } from "@/components/check-in/owner-check-in";
@@ -71,6 +75,9 @@ import { isRabiesVaccineName } from "@/lib/records/vaccination-policy";
 import {
   patientFileDescription,
   patientFileIsDownloadOnly,
+  patientFileIsAudio,
+  patientFileIsEkoReport,
+  EKO_REPORT_REVIEWED_DOCUMENT_TYPE,
   patientFileKind,
   patientFileLabel,
   type PatientFileKind,
@@ -1111,6 +1118,17 @@ export default function PatientDetailPage() {
                 </Link>
               </Button>
             )}
+            {(session?.user?.role === "admin" ||
+              session?.user?.role === "veterinarian") && (
+              <Button variant="outline" size="sm" asChild>
+                <Link
+                  href={`/patients/${encodeURIComponent(patient.id)}/cardiac-workup`}
+                >
+                  <HeartPulse className="mr-2 h-4 w-4" />
+                  Cardiac workup
+                </Link>
+              </Button>
+            )}
             <Button variant="outline" size="sm" onClick={handleDownloadSummary}>
               <FileDown className="mr-2 h-4 w-4" />
               Download Summary
@@ -2060,10 +2078,11 @@ function VitalsTab({
               </thead>
               <tbody>
                 {vitals.map((v) => (
+                  <Fragment key={v.id}>
                   <tr
-                    key={v.id}
                     className={cn(
                       "border-b border-border last:border-0",
+                      v.notes && "border-b-0",
                       v.correctionId && "bg-destructive/5",
                     )}
                   >
@@ -2118,6 +2137,22 @@ function VitalsTab({
                       />
                     </td>
                   </tr>
+                  {v.notes && (
+                    <tr
+                      className={cn(
+                        "border-b border-border last:border-0",
+                        v.correctionId && "bg-destructive/5",
+                      )}
+                    >
+                      <td
+                        colSpan={8}
+                        className="whitespace-pre-line px-3 pb-3 pt-0 text-xs text-muted-foreground"
+                      >
+                        {v.notes}
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 ))}
               </tbody>
             </table>
@@ -3169,6 +3204,7 @@ type PatientFile = {
   fileSizeBytes: number | null;
   category: string | null;
   source?: string | null;
+  documentType?: string | null;
   appointmentId: string | null;
   createdAt: Date;
   consentTitle: string | null;
@@ -3202,45 +3238,94 @@ function PatientPhotoGrid({ photos }: { photos: PatientFile[] }) {
 function PatientFileRows({
   files,
   timeZone,
+  patientId,
 }: {
   files: PatientFile[];
   timeZone?: string | null;
+  patientId: string;
 }) {
+  const { data: session } = useSession();
+  const role = session?.user?.role;
+  const canReviewEko = role === "admin" || role === "veterinarian" || role === "technician";
+  const canSaveEko = role === "admin" || role === "veterinarian";
+  const [reviewing, setReviewing] = useState<string | null>(null);
   return (
     <ul className="divide-y divide-border">
       {files.map((file) => {
+        const ekoReport = patientFileIsEkoReport(file);
+        const ekoReviewed = file.documentType === EKO_REPORT_REVIEWED_DOCUMENT_TYPE;
         return (
-          <li key={file.id} className="flex items-center gap-3 py-2.5">
-            <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium">
-                {patientFileLabel(file)}
-              </p>
-              <p className="truncate text-xs text-muted-foreground">
-                {patientFileDescription(file)}
-                {" · "}
-                {formatClinicalDateTime(file.createdAt, timeZone, "Unknown")}
-              </p>
-            </div>
-            {patientFileIsDownloadOnly(file) ? null : (
+          <li key={file.id} className="py-2.5">
+            <div className="flex flex-wrap items-center gap-3">
+              {patientFileIsAudio(file) ? (
+                <HeartPulse className="h-4 w-4 shrink-0 text-rose-500" />
+              ) : (
+                <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium">
+                  {patientFileLabel(file)}
+                  {ekoReport && (
+                    <span
+                      className={cn(
+                        "ml-2 rounded-full px-2 py-0.5 text-[11px] font-medium",
+                        ekoReviewed
+                          ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
+                          : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
+                      )}
+                    >
+                      {ekoReviewed ? "Findings in chart" : "Needs vet review"}
+                    </span>
+                  )}
+                </p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {patientFileDescription(file)}
+                  {" · "}
+                  {formatClinicalDateTime(file.createdAt, timeZone, "Unknown")}
+                </p>
+              </div>
+              {patientFileIsAudio(file) ? (
+                <HeartSoundPlayer fileUrl={file.fileUrl} fileName={file.fileName} />
+              ) : patientFileIsDownloadOnly(file) ? null : (
+                <a
+                  href={file.fileUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-primary hover:underline"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  View
+                </a>
+              )}
+              {ekoReport && !ekoReviewed && canReviewEko && (
+                <button
+                  type="button"
+                  onClick={() => setReviewing(reviewing === file.id ? null : file.id)}
+                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-primary hover:underline"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {reviewing === file.id ? "Close review" : "Review findings"}
+                </button>
+              )}
               <a
                 href={file.fileUrl}
-                target="_blank"
-                rel="noreferrer"
+                download={file.fileName}
                 className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-primary hover:underline"
               >
-                <ExternalLink className="h-3.5 w-3.5" />
-                View
+                <Download className="h-3.5 w-3.5" />
+                Download
               </a>
+            </div>
+            {reviewing === file.id && (
+              <div className="mt-3 rounded-md border border-border bg-background p-3">
+                <EkoFindingsReview
+                  patientId={patientId}
+                  fileId={file.id}
+                  fileName={file.fileName}
+                  canSave={canSaveEko}
+                />
+              </div>
             )}
-            <a
-              href={file.fileUrl}
-              download={file.fileName}
-              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-primary hover:underline"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Download
-            </a>
           </li>
         );
       })}
@@ -3313,7 +3398,7 @@ function VisitDocuments({
         </div>
       )}
       {documents.length > 0 && (
-        <PatientFileRows files={documents} timeZone={timeZone} />
+        <PatientFileRows files={documents} timeZone={timeZone} patientId={patientId} />
       )}
     </div>
   );
@@ -3372,6 +3457,7 @@ function DocumentsTab({
     return (
       <div className="space-y-4">
         <PatientDocumentUpload key={patientId} patientId={patientId} />
+        <EkoReportImport patientId={patientId} />
         <EmptyState
           icon={Paperclip}
           title="No documents yet"
@@ -3394,6 +3480,7 @@ function DocumentsTab({
   return (
     <div className="space-y-4">
       <PatientDocumentUpload key={patientId} patientId={patientId} />
+      <EkoReportImport patientId={patientId} />
       <div className="flex flex-wrap gap-2">
         {documentFilters.map((option) => (
           <button
@@ -3426,7 +3513,7 @@ function DocumentsTab({
           )}
           {documents.length > 0 && (
             <div className="rounded-lg border border-border bg-card px-4 py-2">
-              <PatientFileRows files={documents} timeZone={timeZone} />
+              <PatientFileRows files={documents} timeZone={timeZone} patientId={patientId} />
             </div>
           )}
         </div>

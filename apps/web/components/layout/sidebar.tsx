@@ -8,6 +8,7 @@ import { trpc } from "@/lib/trpc";
 import { cn } from "@/lib/utils";
 import {
   LayoutDashboard,
+  HeartPulse,
   PawPrint,
   Users,
   Calendar,
@@ -68,6 +69,12 @@ const navItems: {
     label: "Lab Inbox",
     icon: FlaskConical,
     roles: ["admin", "veterinarian", "technician", "front_desk", "viewer"],
+  },
+  {
+    href: "/eko-reports",
+    label: "Stethoscope",
+    icon: HeartPulse,
+    roles: ["admin", "veterinarian", "technician"],
   },
   { href: "/billing", label: "Billing", icon: Receipt, roles: allRoles },
   { href: "/inventory", label: "Inventory", icon: Package, roles: allRoles },
