@@ -200,6 +200,7 @@ export default function TelehealthPage() {
                 clientState={activeCall.clientState}
                 outOfState={activeCall.outOfState}
                 licensedStatesLabel={data.licensedStatesLabel}
+                label={data.teleAdviceLabel}
               />
             ) : null}
             <div className="flex flex-wrap gap-2">
@@ -290,6 +291,7 @@ export default function TelehealthPage() {
                         clientState={visit.clientState}
                         outOfState={visit.outOfState}
                         licensedStatesLabel={data.licensedStatesLabel}
+                        label={data.teleAdviceLabel}
                       />
                     ) : null}
                     {visit.notes ? (
@@ -411,10 +413,12 @@ function TeleAdviceNotice({
   clientState,
   outOfState,
   licensedStatesLabel,
+  label,
 }: {
   clientState: string | null;
   outOfState: boolean;
   licensedStatesLabel: string;
+  label: string;
 }) {
   return (
     <div
@@ -422,7 +426,7 @@ function TeleAdviceNotice({
       className="w-full rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
     >
       <p className="font-medium">
-        Tele-advice: general education only
+        {label}: general education only
         {clientState ? ` · owner in ${clientState}` : ""}
         {outOfState ? " (out of state)" : ""}
       </p>
