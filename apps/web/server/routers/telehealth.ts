@@ -33,6 +33,13 @@ import {
   visitRecordingTranscriptionConfigured,
 } from "@/lib/visit-recordings/aws";
 import { telehealthSettings } from "@/lib/telehealth/visits";
+import {
+  isOutOfStateClient,
+  licensureSettings,
+  normalizeUsState,
+  stateListLabel,
+  TELE_ADVICE_REASON,
+} from "@/lib/telehealth/tele-advice";
 
 /** Staff who see the video-visit queue. */
 const QUEUE_ROLES = [
@@ -124,6 +131,7 @@ export const telehealthRouter = createRouter({
           clientId: clients.id,
           clientName: sql<string>`btrim(${clients.firstName} || ' ' || ${clients.lastName})`,
           clientPhone: clients.phone,
+          clientState: clients.state,
           appointmentId: telehealthVisits.appointmentId,
           transcriptStatus: telehealthVisits.transcriptStatus,
           transcriptError: telehealthVisits.transcriptError,
@@ -142,13 +150,22 @@ export const telehealthRouter = createRouter({
         .orderBy(asc(telehealthVisits.createdAt))
         .limit(100);
 
+      const licensure = licensureSettings(practice?.settings);
+      const labelled = rows.map((row) => ({
+        ...row,
+        clientState: normalizeUsState(row.clientState),
+        // Education only: the clinician must keep the call general.
+        teleAdvice: row.reason === TELE_ADVICE_REASON,
+        outOfState: isOutOfStateClient(licensure, row.clientState),
+      }));
       return {
         configured: telehealthVideoConfigured(),
         accepting: telehealthSettings(practice?.settings).accepting,
-        open: rows.filter(
+        licensedStatesLabel: stateListLabel(licensure.licensedStates),
+        open: labelled.filter(
           (row) => row.status === "waiting" || row.status === "in_call",
         ),
-        recent: rows
+        recent: labelled
           .filter((row) => row.status !== "waiting" && row.status !== "in_call")
           .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
           .slice(0, 20),
@@ -196,21 +213,47 @@ export const telehealthRouter = createRouter({
         throw videoError(error);
       }
       // Open the visit on the schedule so the note, any charges and the
-      // checkout follow the usual visit flow.
+      // checkout follow the usual visit flow. A booked tele-advice session
+      // already has its appointment (and maybe its paid invoice): use it.
       const now = new Date();
-      const [appointment] = await ctx.db
-        .insert(appointments)
-        .values({
-          practiceId: ctx.practiceId,
-          patientId: visit.patientId,
-          clientId: visit.clientId,
-          doctorId: ctx.user.id,
-          startTime: now,
-          endTime: new Date(now.getTime() + VISIT_LENGTH_MS),
-          status: "in_exam",
-          notes: `Video visit: ${visit.reason}`,
-        })
-        .returning({ id: appointments.id });
+      const [booked] = visit.appointmentId
+        ? await ctx.db
+            .update(appointments)
+            .set({ status: "in_exam", doctorId: ctx.user.id })
+            .where(
+              and(
+                eq(appointments.id, visit.appointmentId),
+                eq(appointments.practiceId, ctx.practiceId),
+                eq(appointments.patientId, visit.patientId),
+                isNull(appointments.deletedAt),
+                inArray(appointments.status, [
+                  "scheduled",
+                  "confirmed",
+                  "checked_in",
+                  "in_exam",
+                ]),
+              ),
+            )
+            .returning({ id: appointments.id })
+        : [];
+      const [appointment] = booked
+        ? [booked]
+        : await ctx.db
+            .insert(appointments)
+            .values({
+              practiceId: ctx.practiceId,
+              patientId: visit.patientId,
+              clientId: visit.clientId,
+              doctorId: ctx.user.id,
+              startTime: now,
+              endTime: new Date(now.getTime() + VISIT_LENGTH_MS),
+              status: "in_exam",
+              notes:
+                visit.reason === TELE_ADVICE_REASON
+                  ? `Video visit: ${visit.reason}. General education only: no exam, diagnosis, treatment or pet-specific advice.`
+                  : `Video visit: ${visit.reason}`,
+            })
+            .returning({ id: appointments.id });
       await ctx.db
         .update(telehealthVisits)
         .set({

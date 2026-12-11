@@ -42,9 +42,10 @@ export function telehealthSettings(
 }
 
 /**
- * Video visits are for established patients only: a veterinarian-client-
- * patient relationship cannot be started remotely, so the pet needs at least
- * one completed visit with the practice.
+ * An established patient has at least one completed visit with the practice.
+ * By default video visits are for established patients only, because most
+ * states don't let a veterinarian-client-patient relationship start remotely.
+ * Practices can allow more through licensure settings (tele-advice.ts).
  */
 export function establishedPatientPredicate(
   practiceId: string,

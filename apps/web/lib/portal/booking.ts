@@ -185,6 +185,7 @@ export const PORTAL_BOOKING_SERVICE_TOPICS: Readonly<Record<string, string>> = {
   "laser-therapy": "Cold laser therapy",
   rehab: "CCRT-guided rehab",
   telehealth: "Telehealth recheck",
+  "tele-advice": "Holistic tele-advice (general education)",
 };
 
 /** The opening words of the visit reason for a website topic, or "". */
@@ -210,6 +211,7 @@ const PORTAL_BOOKING_SERVICE_TYPE_PATTERNS: Readonly<Record<string, RegExp>> = {
   "initial-exam": /\binitial\b|\bfirst visit\b|\bnew patient\b/i,
   rehab: /\brehab/i,
   telehealth: /\btele(health|medicine)\b|\bvideo\b/i,
+  "tele-advice": /\btele-?advice\b/i,
 };
 
 /**
