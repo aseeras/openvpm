@@ -43,6 +43,30 @@ export const PORTAL_RECORD_SOURCE_PREFIX = "portal:";
 /** Source prefix for files sent from a phone through a QR capture link. */
 export const CAPTURE_SOURCE_PREFIX = "capture:";
 
+/** Source written for files imported from the Eko Vet+ stethoscope app. */
+export const EKO_VET_SOURCE = "eko_vet";
+/** Source written for a clinician-reviewed AI cardiac workup saved as a PDF. */
+export const CARDIAC_WORKUP_SOURCE = "ai_cardiac_workup";
+/** documentType set once a clinician has added an Eko report's findings to the chart. */
+export const EKO_REPORT_REVIEWED_DOCUMENT_TYPE = "eko_report_reviewed";
+
+/** Heart or lung sound recordings play in the browser. */
+export function patientFileIsAudio(file: { mimeType: string | null }): boolean {
+  return (
+    file.mimeType === "audio/wav" ||
+    file.mimeType === "audio/mpeg" ||
+    file.mimeType === "audio/mp4"
+  );
+}
+
+/** An Eko Vet+ PDF report whose findings a clinician can review into the chart. */
+export function patientFileIsEkoReport(file: {
+  mimeType: string | null;
+  source?: string | null;
+}): boolean {
+  return file.source === EKO_VET_SOURCE && file.mimeType === "application/pdf";
+}
+
 /** Imaging and archive files download; there is no in-browser viewer. */
 export function patientFileIsDownloadOnly(file: {
   mimeType: string | null;
@@ -67,10 +91,20 @@ export function patientFileDescription(file: {
   let what: string;
   if (file.mimeType === "application/dicom") what = "X-ray / imaging file (DICOM)";
   else if (file.mimeType === "application/zip") what = "Imaging study (ZIP)";
+  else if (patientFileIsAudio(file)) what = "Sound recording";
+  else if (file.source === EKO_VET_SOURCE && file.mimeType === "application/pdf") {
+    what = "Stethoscope report";
+  }
   else if (file.category === "lab-results") what = "Lab report";
   else if (file.category === "documents") what = "External record";
   else what = "Document";
 
+  if (file.source === CARDIAC_WORKUP_SOURCE) {
+    return "Cardiac workup · AI draft reviewed by a clinician";
+  }
+  if (file.source === EKO_VET_SOURCE) {
+    return `${what} · Eko Vet+ import`;
+  }
   if (file.source?.startsWith(PORTAL_RECORD_SOURCE_PREFIX)) {
     return `${what} · Sent by owner in the portal`;
   }
