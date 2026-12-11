@@ -17,7 +17,7 @@ import {
   uploadReplicaFile,
 } from "@/lib/s3";
 import { withSystem } from "@/lib/tenant-db";
-import { UPLOAD_FILE_MAX_BYTES } from "@/lib/upload-limits";
+import { STORED_FILE_MAX_BYTES } from "@/lib/upload-limits";
 import { isAllowedUploadCategory } from "@/lib/upload-security";
 
 const DEFAULT_BATCH_SIZE = 25;
@@ -854,7 +854,7 @@ async function processClaimedReplica(
 
   if (desiredKey && expectedChecksum && expectedSize != null) {
     const probe = await readReplicaObject(desiredKey, {
-      maxBytes: UPLOAD_FILE_MAX_BYTES,
+      maxBytes: STORED_FILE_MAX_BYTES,
       ...(item.replicaStatus === "available" &&
       item.replicaObjectKey === desiredKey &&
       normalizeS3VersionId(item.replicaObjectVersionId)
@@ -885,7 +885,7 @@ async function processClaimedReplica(
   }
 
   const primary = await readPrimaryObject(item.fileKey, {
-    maxBytes: UPLOAD_FILE_MAX_BYTES,
+    maxBytes: STORED_FILE_MAX_BYTES,
   });
 
   if (primary.status === "failed") {
@@ -965,7 +965,7 @@ async function processClaimedReplica(
       // A timed-out PUT may have committed. The read-back below decides.
     }
     const restoredPrimary = await readPrimaryObject(item.fileKey, {
-      maxBytes: UPLOAD_FILE_MAX_BYTES,
+      maxBytes: STORED_FILE_MAX_BYTES,
     });
     if (
       restoredPrimary.status !== "available" ||
@@ -1258,7 +1258,7 @@ async function processClaimedReplica(
   }
 
   const replica = await readReplicaObject(replicaKey, {
-    maxBytes: UPLOAD_FILE_MAX_BYTES,
+    maxBytes: STORED_FILE_MAX_BYTES,
   });
   if (
     replica.status !== "available" ||

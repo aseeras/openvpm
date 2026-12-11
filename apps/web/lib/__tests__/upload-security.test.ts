@@ -3,6 +3,7 @@ import {
   contentDispositionForFile,
   detectUploadMimeType,
   isAllowedImageUploadMimeType,
+  normalizeUploadMimeType,
   safeHeaderFilename,
   uploadBytesMatchMimeType,
 } from "../upload-security";
@@ -28,6 +29,41 @@ describe("upload security helpers", () => {
     expect(
       detectUploadMimeType(new TextEncoder().encode("%PDF-1.7\n"))
     ).toBe("application/pdf");
+  });
+
+  it("detects DICOM X-ray files and ZIP imaging studies", () => {
+    const dicom = new Uint8Array(132);
+    dicom.set(new TextEncoder().encode("DICM"), 128);
+    expect(detectUploadMimeType(dicom)).toBe("application/dicom");
+    expect(detectUploadMimeType(new Uint8Array(132))).toBeNull();
+    expect(
+      detectUploadMimeType(new Uint8Array([0x50, 0x4b, 0x03, 0x04]))
+    ).toBe("application/zip");
+    expect(
+      detectUploadMimeType(new Uint8Array([0x50, 0x4b, 0x05, 0x06]))
+    ).toBeNull();
+  });
+
+  it("resolves the inconsistent browser types imaging files arrive with", () => {
+    const dicom = new Uint8Array(132);
+    dicom.set(new TextEncoder().encode("DICM"), 128);
+    expect(normalizeUploadMimeType("application/pdf", "a.pdf")).toBe(
+      "application/pdf"
+    );
+    expect(normalizeUploadMimeType("", "chest.DCM")).toBe("application/dicom");
+    expect(normalizeUploadMimeType("application/octet-stream", "x.dicom")).toBe(
+      "application/dicom"
+    );
+    expect(normalizeUploadMimeType("", "IM000001", dicom)).toBe(
+      "application/dicom"
+    );
+    expect(normalizeUploadMimeType("", "IM000001")).toBe("");
+    expect(
+      normalizeUploadMimeType("application/x-zip-compressed", "study.zip")
+    ).toBe("application/zip");
+    expect(normalizeUploadMimeType("", "study.zip")).toBe("application/zip");
+    // A real but unsupported type is never relabelled from its name.
+    expect(normalizeUploadMimeType("text/html", "evil.dcm")).toBe("text/html");
   });
 
   it("identifies image MIME types allowed by browser upload surfaces", () => {

@@ -41,6 +41,12 @@ export const PREVISIT_INTAKE_FIELD_DEFINITIONS = [
     placeholder: "Previous diagnoses, procedures, or similar episodes",
   },
   {
+    key: "previousVet",
+    label: "Your pet's current or previous vet",
+    placeholder:
+      "Clinic name and city, so we can ask them for records and X-rays",
+  },
+  {
     key: "diet",
     label: "Diet",
     placeholder: "Food, grazing, recent changes, or possible exposures",
@@ -85,6 +91,7 @@ export const previsitIntakeInput = z
     currentMedications: optionalIntakeText,
     allergies: optionalIntakeText,
     medicalHistory: optionalIntakeText,
+    previousVet: optionalIntakeText,
     diet: optionalIntakeText,
     handlingNotes: optionalIntakeText,
   })
@@ -118,6 +125,7 @@ const DISPLAY_FIELDS: ReadonlyArray<{
   { key: "currentMedications", label: "Current medications/supplements" },
   { key: "allergies", label: "Reported allergies/reactions" },
   { key: "medicalHistory", label: "Relevant history" },
+  { key: "previousVet", label: "Previous vet" },
   { key: "diet", label: "Diet" },
   { key: "handlingNotes", label: "Handling/access notes" },
 ];

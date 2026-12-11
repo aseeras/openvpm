@@ -642,6 +642,39 @@ describe("patient document uploads", () => {
     expect(mocks.reserveManagedUpload).toHaveBeenCalledWith(mocks.tx, expect.objectContaining({ category: "documents", source: "external_record" }));
   });
 
+  it.each([
+    ["an untyped .dcm file", "chest.dcm", ""],
+    ["an extensionless file off an imaging CD", "IM000001", ""],
+    ["a file labelled application/dicom", "hips.dcm", "application/dicom"],
+  ])("accepts X-ray DICOM as %s", async (_label, name, type) => {
+    const bytes = new Uint8Array(256);
+    bytes.set(new TextEncoder().encode("DICM"), 128);
+    mocks.selectResults.push([mocks.activeAccount()], [{ id: mocks.patientId }]);
+    expect((await POST(request("documents", new File([bytes], name, { type })))).status).toBe(201);
+    expect(mocks.reserveManagedUpload).toHaveBeenCalledWith(mocks.tx, expect.objectContaining({ category: "documents", mimeType: "application/dicom" }));
+  });
+
+  it("accepts a zipped imaging study labelled the Windows way", async () => {
+    const bytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]);
+    mocks.selectResults.push([mocks.activeAccount()], [{ id: mocks.patientId }]);
+    expect((await POST(request("documents", new File([bytes], "study.zip", { type: "application/x-zip-compressed" })))).status).toBe(201);
+    expect(mocks.reserveManagedUpload).toHaveBeenCalledWith(mocks.tx, expect.objectContaining({ mimeType: "application/zip" }));
+  });
+
+  it("keeps DICOM and ZIP files out of photo uploads", async () => {
+    const bytes = new Uint8Array(256);
+    bytes.set(new TextEncoder().encode("DICM"), 128);
+    mocks.selectResults.push([mocks.activeAccount()], [{ id: mocks.patientId }]);
+    expect((await POST(request("patient-photos", new File([bytes], "chest.dcm", { type: "application/dicom" })))).status).toBe(400);
+    expect(mocks.reserveManagedUpload).not.toHaveBeenCalled();
+  });
+
+  it("rejects a renamed file whose bytes are not DICOM", async () => {
+    mocks.selectResults.push([mocks.activeAccount()], [{ id: mocks.patientId }]);
+    expect((await POST(request("documents", new File(["<html></html>"], "chest.dcm", { type: "" })))).status).toBe(400);
+    expect(mocks.reserveManagedUpload).not.toHaveBeenCalled();
+  });
+
   it("replays a completed document upload without a second provider write", async () => {
     mocks.selectResults.push([mocks.activeAccount()], [{ id: mocks.patientId }]);
     mocks.reserveManagedUpload.mockResolvedValue(mocks.reservation({ storageStatus: "available", category: "documents", patientId: mocks.patientId, created: false }));

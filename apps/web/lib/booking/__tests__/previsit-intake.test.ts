@@ -10,7 +10,7 @@ import {
 } from "../previsit-intake";
 
 describe("PREVISIT_INTAKE_FIELD_DEFINITIONS", () => {
-  it("puts service address first and exposes the eight fields in stable order", () => {
+  it("puts service address first and exposes the nine fields in stable order", () => {
     expect(PREVISIT_INTAKE_FIELD_DEFINITIONS.map(({ key }) => key)).toEqual([
       "serviceAddress",
       "symptoms",
@@ -18,6 +18,7 @@ describe("PREVISIT_INTAKE_FIELD_DEFINITIONS", () => {
       "currentMedications",
       "allergies",
       "medicalHistory",
+      "previousVet",
       "diet",
       "handlingNotes",
     ]);

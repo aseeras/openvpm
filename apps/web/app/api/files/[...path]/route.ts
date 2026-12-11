@@ -16,7 +16,7 @@ import {
   contentDispositionForFile,
   isAllowedUploadCategory,
 } from "@/lib/upload-security";
-import { UPLOAD_FILE_MAX_BYTES } from "@/lib/upload-limits";
+import { STORED_FILE_MAX_BYTES } from "@/lib/upload-limits";
 import {
   checksumSha256Hex,
   schedulePrimaryRepair,
@@ -180,7 +180,7 @@ export async function GET(
   }
 
   const primary = await readPrimaryObject(key, {
-    maxBytes: UPLOAD_FILE_MAX_BYTES,
+    maxBytes: STORED_FILE_MAX_BYTES,
   });
   const primaryMatchesManifest =
     primary.status === "available" &&
@@ -212,7 +212,7 @@ export async function GET(
       metadata.fileSizeBytes ?? metadata.replicaFileSizeBytes;
     if (expectedChecksum && expectedSize != null) {
       const replica = await readReplicaObject(metadata.replicaObjectKey, {
-        maxBytes: UPLOAD_FILE_MAX_BYTES,
+        maxBytes: STORED_FILE_MAX_BYTES,
         versionId: replicaObjectVersionId,
       });
       if (

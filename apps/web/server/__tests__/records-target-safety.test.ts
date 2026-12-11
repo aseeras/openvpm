@@ -2013,7 +2013,23 @@ describe("consent forms", () => {
     expect(result).toHaveLength(CONSENT_FORM_LIBRARY.length);
   });
 
-  it("returns existing forms without reseeding", async () => {
+  it("returns existing forms without reseeding when the library is complete", async () => {
+    const existing = CONSENT_FORM_LIBRARY.map((form, i) => ({
+      id: `${FORM_ID.slice(0, -2)}${String(i).padStart(2, "0")}`,
+      slug: form.slug,
+      title: form.title,
+      body: i === 0 ? "custom body" : form.body,
+      sortOrder: form.sortOrder,
+    }));
+    const { db, insertValues } = createDb({ selectResults: [existing] });
+
+    const result = await callerWithDb(db).listConsentForms();
+
+    expect(result).toEqual(existing);
+    expect(insertValues).not.toHaveBeenCalled();
+  });
+
+  it("adds only starter forms the practice does not have yet", async () => {
     const existing = [
       {
         id: FORM_ID,
@@ -2023,12 +2039,19 @@ describe("consent forms", () => {
         sortOrder: 0,
       },
     ];
-    const { db, insertValues } = createDb({ selectResults: [existing] });
+    const { db, insertValues } = createDb({
+      selectResults: [existing, existing],
+    });
 
-    const result = await callerWithDb(db).listConsentForms();
+    await callerWithDb(db).listConsentForms();
 
-    expect(result).toEqual(existing);
-    expect(insertValues).not.toHaveBeenCalled();
+    expect(insertValues).toHaveBeenCalledTimes(1);
+    const inserted = (
+      insertValues.mock.calls as unknown as Array<[Array<{ slug: string }>]>
+    )[0]![0];
+    expect(inserted.map((row) => row.slug)).not.toContain("treatment");
+    expect(inserted.map((row) => row.slug)).toContain("records-request");
+    expect(inserted).toHaveLength(CONSENT_FORM_LIBRARY.length - 1);
   });
 });
 

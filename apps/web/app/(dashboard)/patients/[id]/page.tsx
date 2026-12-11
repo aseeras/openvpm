@@ -69,6 +69,8 @@ import {
 import { soapSectionText } from "@/lib/records/soap-content";
 import { isRabiesVaccineName } from "@/lib/records/vaccination-policy";
 import {
+  patientFileDescription,
+  patientFileIsDownloadOnly,
   patientFileKind,
   patientFileLabel,
   type PatientFileKind,
@@ -3166,6 +3168,7 @@ type PatientFile = {
   mimeType: string | null;
   fileSizeBytes: number | null;
   category: string | null;
+  source?: string | null;
   appointmentId: string | null;
   createdAt: Date;
   consentTitle: string | null;
@@ -3206,7 +3209,6 @@ function PatientFileRows({
   return (
     <ul className="divide-y divide-border">
       {files.map((file) => {
-        const kind = patientFileKind(file);
         return (
           <li key={file.id} className="flex items-center gap-3 py-2.5">
             <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -3215,30 +3217,22 @@ function PatientFileRows({
                 {patientFileLabel(file)}
               </p>
               <p className="truncate text-xs text-muted-foreground">
-                {kind === "consent"
-                  ? `Signed consent${
-                      file.consentSignerName
-                        ? ` · Signed by ${file.consentSignerName}`
-                        : ""
-                    }`
-                  : file.category === "lab-results"
-                    ? "Lab report"
-                    : file.category === "documents"
-                      ? "External record"
-                      : "Document"}
+                {patientFileDescription(file)}
                 {" · "}
                 {formatClinicalDateTime(file.createdAt, timeZone, "Unknown")}
               </p>
             </div>
-            <a
-              href={file.fileUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-primary hover:underline"
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-              View
-            </a>
+            {patientFileIsDownloadOnly(file) ? null : (
+              <a
+                href={file.fileUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-primary hover:underline"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                View
+              </a>
+            )}
             <a
               href={file.fileUrl}
               download={file.fileName}
