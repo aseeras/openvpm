@@ -3,6 +3,7 @@ import {
   isOutOfStateClient,
   isTeleAdviceType,
   licensureSettings,
+  lowerFirstWord,
   needsLocationConfirmation,
   normalizeUsState,
   stateListLabel,
@@ -40,14 +41,14 @@ describe("licensureSettings", () => {
       const settings = licensureSettings(raw);
       expect(settings.licensedStates).toEqual([]);
       expect(settings.videoFirstStates).toEqual([]);
-      expect(settings.teleAdvice).toEqual({ typeIds: [], requirePaidInvoice: false });
+      expect(settings.teleAdvice).toEqual({ typeIds: [], requirePaidInvoice: false, label: "Tele-advice" });
     }
   });
 
   it("keeps video-first states inside the licensed states and drops bad ids", () => {
     expect(configured.licensedStates).toEqual(["FL", "GA"]);
     expect(configured.videoFirstStates).toEqual(["FL"]);
-    expect(configured.teleAdvice).toEqual({ typeIds: [TYPE_A], requirePaidInvoice: true });
+    expect(configured.teleAdvice).toEqual({ typeIds: [TYPE_A], requirePaidInvoice: true, label: "Tele-advice" });
     expect(isTeleAdviceType(configured, TYPE_A)).toBe(true);
     expect(isTeleAdviceType(configured, null)).toBe(false);
   });
@@ -98,5 +99,33 @@ describe("wording", () => {
     expect(disclaimer).toContain("licensed in Florida only");
     expect(disclaimer).toContain("emergency");
     expect(teleAdviceConsentText("TX")).toMatch(/I am located in Texas\.$/);
+  });
+});
+
+describe("service name", () => {
+  it("defaults to Tele-advice and accepts a practice's own name", () => {
+    expect(licensureSettings({}).teleAdvice.label).toBe("Tele-advice");
+    expect(
+      licensureSettings({ telehealth: { teleAdvice: { label: "  Nationwide   Advice " } } })
+        .teleAdvice.label,
+    ).toBe("Nationwide Advice");
+    for (const bad of ["", "   ", 42, "x".repeat(41)]) {
+      expect(
+        licensureSettings({ telehealth: { teleAdvice: { label: bad } } }).teleAdvice.label,
+      ).toBe("Tele-advice");
+    }
+  });
+
+  it("uses the name in the disclaimer, keeping a multi-word name's capitals", () => {
+    expect(lowerFirstWord("Tele-advice")).toBe("tele-advice");
+    expect(lowerFirstWord("Nationwide Advice")).toBe("Nationwide Advice");
+    const disclaimer = teleAdviceDisclaimer({
+      practiceName: "Sunny Paws",
+      licensedStates: ["FL"],
+      label: "Nationwide Advice",
+    });
+    expect(disclaimer).toContain("Sunny Paws Nationwide Advice is general education");
+    expect(disclaimer).toContain("A Nationwide Advice session does not create");
+    expect(disclaimer).not.toMatch(/tele-advice/i);
   });
 });

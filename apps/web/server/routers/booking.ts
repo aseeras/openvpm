@@ -60,6 +60,7 @@ import {
   stateListLabel,
   teleAdviceConsentText,
   teleAdviceDisclaimer,
+  lowerFirstWord,
   TELE_ADVICE_CONSENT_VERSION,
   usStateName,
 } from "@/lib/telehealth/tele-advice";
@@ -377,9 +378,11 @@ export const bookingRouter = createRouter({
             ? {
                 typeIds: teleAdviceTypeIds,
                 licensedStates: licensure.licensedStates,
+                label: licensure.teleAdvice.label,
                 disclaimer: teleAdviceDisclaimer({
                   practiceName: practice.name,
                   licensedStates: licensure.licensedStates,
+                  label: licensure.teleAdvice.label,
                 }),
                 consentVersion: TELE_ADVICE_CONSENT_VERSION,
               }
@@ -648,7 +651,7 @@ export const bookingRouter = createRouter({
           throw new TRPCError({
             code: "BAD_REQUEST",
             message:
-              "Please read and agree to the tele-advice terms. If the page was open for a while, refresh it first.",
+              `Please read and agree to the ${lowerFirstWord(licensure.teleAdvice.label)} terms. If the page was open for a while, refresh it first.`,
           });
         }
       }
@@ -862,17 +865,18 @@ export const bookingRouter = createRouter({
           disclaimerText: teleAdviceDisclaimer({
             practiceName: practice.name,
             licensedStates: licensure.licensedStates,
+            label: licensure.teleAdvice.label,
           }),
           source: "booking_page",
           ipAddress: ctx.ip ? String(ctx.ip).slice(0, 64) : null,
         });
         const outOfState = isOutOfStateClient(licensure, ownerState);
         teleAdviceStaffLine =
-          `Tele-advice (education only). Owner is in ${usStateName(ownerState)}` +
+          `${licensure.teleAdvice.label} (education only). Owner is in ${usStateName(ownerState)}` +
           (outOfState
             ? ` (out of state: general education only, no exam, diagnosis, treatment or pet-specific advice; licensed in ${stateListLabel(licensure.licensedStates)}).`
             : ".") +
-          " Owner agreed to the tele-advice terms.";
+          ` Owner agreed to the ${lowerFirstWord(licensure.teleAdvice.label)} terms.`;
       }
 
       // Surface the request in the communications inbox so the front desk
@@ -922,7 +926,7 @@ export const bookingRouter = createRouter({
         success: true as const,
         requiresConfirmation: true,
         message: teleAdvice
-          ? "Your tele-advice request has been sent! The clinic will confirm the time and send you a link for the video session."
+          ? `Your ${lowerFirstWord(licensure.teleAdvice.label)} request has been sent! The clinic will confirm the time and send you a link for the video session.`
           : "Your appointment request has been sent! The clinic will confirm your appointment.",
       };
     }),
