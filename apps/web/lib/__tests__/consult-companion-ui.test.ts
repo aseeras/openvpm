@@ -72,7 +72,7 @@ describe("consult companion UI states", () => {
   });
 
   it("keeps the capture page PHI-minimal and failure-friendly", () => {
-    expect(captureClient).toContain("Add photos to the visit record");
+    expect(captureClient).toContain("Add photos or records");
     expect(captureClient).toContain(
       "This link has expired. Ask the front desk for a new code.",
     );

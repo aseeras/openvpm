@@ -11,7 +11,7 @@ import {
   checksumSha256Hex,
   registerFileForReplication,
 } from "@/lib/file-replication";
-import { UPLOAD_FILE_MAX_BYTES } from "@/lib/upload-limits";
+import { STORED_FILE_MAX_BYTES } from "@/lib/upload-limits";
 
 export type ManagedUploadCategory =
   | "branding"
@@ -340,7 +340,7 @@ export async function putAndVerifyManagedUpload(input: {
   const { reservation, body } = input;
   if (!reservation.created) {
     const existing = await readPrimaryObject(reservation.fileKey, {
-      maxBytes: UPLOAD_FILE_MAX_BYTES,
+      maxBytes: STORED_FILE_MAX_BYTES,
     });
     if (existing.status === "available") {
       return exactBytes(
@@ -374,7 +374,7 @@ export async function putAndVerifyManagedUpload(input: {
   }
 
   const verification = await readPrimaryObject(reservation.fileKey, {
-    maxBytes: UPLOAD_FILE_MAX_BYTES,
+    maxBytes: STORED_FILE_MAX_BYTES,
     ...(write?.versionId ? { versionId: write.versionId } : {}),
   });
   if (verification.status !== "available") {

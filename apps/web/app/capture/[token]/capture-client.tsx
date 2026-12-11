@@ -1,22 +1,43 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { AlertCircle, Camera, CheckCircle2, Loader2 } from "lucide-react";
+import {
+  AlertCircle,
+  Camera,
+  CheckCircle2,
+  FileText,
+  Loader2,
+} from "lucide-react";
 import {
   IMAGE_UPLOAD_POLICY_MESSAGE,
   isImageUploadFileValid,
 } from "@/lib/upload-policy";
+import { UPLOAD_FILE_MAX_BYTES } from "@/lib/upload-limits";
 import { isRetryableUploadStatus } from "@/lib/managed-upload-attempt";
 
 const EXPIRED_MESSAGE =
   "This link has expired. Ask the front desk for a new code.";
 
 type UploadStatus = "uploading" | "done" | "error";
+/** photo: a picture of the pet. record: paper records, X-ray printouts, PDFs. */
+type CaptureKind = "photo" | "record";
+
+const RECORD_POLICY_MESSAGE =
+  "Records must be photos (JPG, PNG, or WebP) or PDF files, 10 MB or less.";
+
+function isRecordFileValid(file: File): boolean {
+  return (
+    file.size > 0 &&
+    file.size <= UPLOAD_FILE_MAX_BYTES &&
+    (isImageUploadFileValid(file) || file.type === "application/pdf")
+  );
+}
 
 interface UploadItem {
   id: string;
   idempotencyKey: string;
   file: File;
+  kind: CaptureKind;
   name: string;
   progress: number;
   status: UploadStatus;
@@ -24,13 +45,14 @@ interface UploadItem {
   message?: string;
 }
 
-function errorMessageForStatus(status: number): string {
+function errorMessageForStatus(status: number, kind: CaptureKind): string {
   if (status === 404) return EXPIRED_MESSAGE;
   if (status === 429)
     return "Too many uploads right now. Wait a minute and try again.";
   if (status === 409)
     return "This capture link cannot accept another photo. Ask the clinic for a new link.";
-  if (status === 400 || status === 413) return IMAGE_UPLOAD_POLICY_MESSAGE;
+  if (status === 400 || status === 413)
+    return kind === "record" ? RECORD_POLICY_MESSAGE : IMAGE_UPLOAD_POLICY_MESSAGE;
   return "The upload failed. Please try again.";
 }
 
@@ -38,6 +60,7 @@ function errorMessageForStatus(status: number): string {
 function uploadWithProgress(
   url: string,
   file: File,
+  kind: CaptureKind,
   idempotencyKey: string,
   onProgress: (percent: number) => void,
 ): Promise<{ ok: boolean; status: number }> {
@@ -58,12 +81,14 @@ function uploadWithProgress(
     xhr.onerror = () => resolve({ ok: false, status: 0 });
     const formData = new FormData();
     formData.append("file", file);
+    formData.append("kind", kind);
     xhr.send(formData);
   });
 }
 
 export function CaptureClient({ token }: { token: string }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const recordInputRef = useRef<HTMLInputElement>(null);
   const [items, setItems] = useState<UploadItem[]>([]);
   const [linkExpired, setLinkExpired] = useState(false);
   const nextIdRef = useRef(0);
@@ -87,6 +112,7 @@ export function CaptureClient({ token }: { token: string }) {
     const result = await uploadWithProgress(
       `/api/capture/${encodeURIComponent(token)}`,
       item.file,
+      item.kind,
       item.idempotencyKey,
       (percent) => updateItem(item.id, { progress: percent }),
     );
@@ -102,25 +128,31 @@ export function CaptureClient({ token }: { token: string }) {
     updateItem(item.id, {
       status: "error",
       retryable: isRetryableUploadStatus(result.status),
-      message: errorMessageForStatus(result.status),
+      message: errorMessageForStatus(result.status, item.kind),
     });
   }
 
-  async function uploadOne(file: File) {
+  async function uploadOne(file: File, kind: CaptureKind) {
     const id = `upload-${nextIdRef.current++}`;
     const idempotencyKey = crypto.randomUUID();
-    if (!isImageUploadFileValid(file)) {
+    const valid =
+      kind === "record" ? isRecordFileValid(file) : isImageUploadFileValid(file);
+    if (!valid) {
       setItems((prev) => [
         ...prev,
         {
           id,
           idempotencyKey,
           file,
+          kind,
           name: file.name,
           progress: 0,
           status: "error",
           retryable: false,
-          message: IMAGE_UPLOAD_POLICY_MESSAGE,
+          message:
+            kind === "record"
+              ? RECORD_POLICY_MESSAGE
+              : IMAGE_UPLOAD_POLICY_MESSAGE,
         },
       ]);
       return;
@@ -130,6 +162,7 @@ export function CaptureClient({ token }: { token: string }) {
       id,
       idempotencyKey,
       file,
+      kind,
       name: file.name,
       progress: 0,
       status: "uploading",
@@ -139,11 +172,14 @@ export function CaptureClient({ token }: { token: string }) {
     await performUpload(item);
   }
 
-  function handleFilesSelected(event: React.ChangeEvent<HTMLInputElement>) {
+  function handleFilesSelected(
+    event: React.ChangeEvent<HTMLInputElement>,
+    kind: CaptureKind,
+  ) {
     const selected = Array.from(event.target.files ?? []);
     event.target.value = "";
     for (const file of selected) {
-      void uploadOne(file);
+      void uploadOne(file, kind);
     }
   }
 
@@ -151,11 +187,11 @@ export function CaptureClient({ token }: { token: string }) {
     <div className="space-y-4">
       <div className="text-center">
         <h1 className="text-lg font-semibold text-gray-900">
-          Add photos to the visit record
+          Add photos or records
         </h1>
         <p className="mt-1 text-sm text-gray-500">
           Take a photo or pick one from your phone. It goes straight to the
-          clinic.
+          clinic. For paper records, X-ray printouts, or PDFs, use Records.
         </p>
       </div>
 
@@ -172,7 +208,15 @@ export function CaptureClient({ token }: { token: string }) {
             accept="image/*"
             capture="environment"
             multiple
-            onChange={handleFilesSelected}
+            onChange={(event) => handleFilesSelected(event, "photo")}
+            className="hidden"
+          />
+          <input
+            ref={recordInputRef}
+            type="file"
+            accept="image/*,application/pdf"
+            multiple
+            onChange={(event) => handleFilesSelected(event, "record")}
             className="hidden"
           />
           <button
@@ -183,6 +227,16 @@ export function CaptureClient({ token }: { token: string }) {
             <Camera className="h-8 w-8" />
             <span className="text-sm font-medium">
               {items.length > 0 ? "Add more photos" : "Take or choose photos"}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => recordInputRef.current?.click()}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-teal-300 bg-white px-4 py-4 text-teal-700 transition-colors hover:bg-teal-50"
+          >
+            <FileText className="h-5 w-5" />
+            <span className="text-sm font-medium">
+              Records or X-ray (photo or PDF)
             </span>
           </button>
         </>
@@ -248,8 +302,8 @@ export function CaptureClient({ token }: { token: string }) {
             <p className="text-sm font-medium text-emerald-800">All set.</p>
             <p className="text-sm text-emerald-700">
               {doneCount === 1
-                ? "Your photo was added to the visit record."
-                : `Your ${doneCount} photos were added to the visit record.`}{" "}
+                ? "Your file was added to the pet's record."
+                : `Your ${doneCount} files were added to the pet's record.`}{" "}
               You can close this page or add more.
             </p>
           </div>

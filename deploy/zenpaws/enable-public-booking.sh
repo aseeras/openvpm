@@ -64,7 +64,7 @@ wanted as (
       'allowNewClients', true,
       'intakeFieldKeys', jsonb_build_array(
         'serviceAddress', 'symptoms', 'concernOnset', 'currentMedications',
-        'allergies', 'medicalHistory', 'diet', 'handlingNotes'),
+        'allergies', 'medicalHistory', 'previousVet', 'diet', 'handlingNotes'),
       'bookableTypeIds', case
         when jsonb_array_length(coalesce((select config from existing)->'bookableTypeIds', '[]'::jsonb)) > 0
           then (select config from existing)->'bookableTypeIds'

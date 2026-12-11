@@ -7,8 +7,12 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { trpc } from "@/lib/trpc";
 import { CLIENT_UPLOAD_TIMEOUT_MS, fetchWithClientTimeout } from "@/lib/client-fetch";
-import { PATIENT_DOCUMENT_MAX_BYTES } from "@/lib/upload-limits";
-import { isAllowedUploadMimeType } from "@/lib/upload-security";
+import { PATIENT_DOCUMENT_MAX_BYTES, PATIENT_DOCUMENT_MAX_MB } from "@/lib/upload-limits";
+import {
+  normalizeUploadMimeType,
+  PATIENT_DOCUMENT_ACCEPT,
+  PATIENT_DOCUMENT_MIME_TYPES,
+} from "@/lib/upload-security";
 import {
   selectManagedUploadFile,
   settleManagedUploadAttempt,
@@ -33,8 +37,12 @@ export function PatientDocumentUpload({ patientId }: { patientId: string }) {
 
   async function upload() {
     if (!file || busyRef.current) return;
-    if (!isAllowedUploadMimeType(file.type) || file.size > PATIENT_DOCUMENT_MAX_BYTES || file.size === 0) {
-      setError("Choose a PDF, JPG, PNG, or WebP file up to 4 MB. Compress or split large records into smaller PDFs.");
+    // An extensionless file with no browser type may still be a DICOM image
+    // copied off an imaging CD; the server decides from its bytes.
+    const mimeType = normalizeUploadMimeType(file.type, file.name);
+    const typeOk = mimeType === "" || (PATIENT_DOCUMENT_MIME_TYPES as readonly string[]).includes(mimeType);
+    if (!typeOk || file.size > PATIENT_DOCUMENT_MAX_BYTES || file.size === 0) {
+      setError(`Choose a PDF, JPG, PNG, WebP, DICOM (.dcm), or ZIP file up to ${PATIENT_DOCUMENT_MAX_MB} MB. Compress or split larger files.`);
       return;
     }
     const current = attempt ?? { ...selectManagedUploadFile(null, file), category };
@@ -78,7 +86,7 @@ export function PatientDocumentUpload({ patientId }: { patientId: string }) {
     <div className="rounded-lg border border-border bg-card p-4">
       <h3 className="text-sm font-medium">Add a patient document</h3>
       <p className="mt-1 text-xs text-muted-foreground">
-        Attach previous records, referrals, scans, or external lab reports. PDF, JPG, PNG, or WebP; up to 4 MB per file. Compress or split larger files.
+        Attach previous records, referrals, X-rays, or external lab reports. PDF, JPG, PNG, WebP, DICOM (.dcm), or a zipped imaging study; up to {PATIENT_DOCUMENT_MAX_MB} MB per file. X-ray files are saved for download; ask the other clinic for JPG or PDF copies to view them here.
       </p>
       <div className="mt-3 flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-xs font-medium">
@@ -90,7 +98,7 @@ export function PatientDocumentUpload({ patientId }: { patientId: string }) {
             disabled={uploading || !!attempt}
             onChange={(event) => setCategory(event.target.value as DocumentCategory)}
           >
-            <option value="documents">External record</option>
+            <option value="documents">External record or X-ray</option>
             <option value="lab-results">Lab report</option>
           </select>
         </label>
@@ -99,7 +107,7 @@ export function PatientDocumentUpload({ patientId }: { patientId: string }) {
           <input
             ref={inputRef}
             type="file"
-            accept="application/pdf,image/jpeg,image/png,image/webp"
+            accept={PATIENT_DOCUMENT_ACCEPT}
             disabled={uploading || !!attempt}
             className="block w-full text-sm file:mr-3 file:rounded-md file:border file:border-input file:bg-background file:px-3 file:py-2"
             onChange={(event) => { setFile(event.target.files?.[0] ?? null); setError(null); }}
