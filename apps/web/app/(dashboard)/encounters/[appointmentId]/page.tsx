@@ -38,6 +38,7 @@ import {
   Stethoscope,
   Save,
   Scissors,
+  Sparkles,
   Syringe,
   Trash2,
   UserRound,
@@ -56,6 +57,10 @@ import { tryCalculateInvoiceTaxTotals } from "@/lib/billing/invoice-tax";
 import { formatDateInputForTimeZone } from "@/lib/date-input";
 import { useUnsavedChangesGuard } from "@/lib/use-unsaved-changes-guard";
 import { useOnlineStatus } from "@/lib/use-online-status";
+import {
+  DEFAULT_NO_HOME_CARE_REASON,
+  homeCareWithNextVisit,
+} from "@/lib/ai/home-care-draft-text";
 import {
   getVisitCompletionAction,
   requiresPrescriptionInventoryUnitReview,
@@ -1272,6 +1277,20 @@ function VisitCloseout({
     plan: string;
     instructions: string;
   } | null>(null);
+  // Set when "Draft with AI" fills the owner handoff. Keeps what the boxes
+  // held before so the clinician can undo, and what the AI wrote so the form
+  // can tell her whether she has reviewed and edited it.
+  const [aiDraftSnapshot, setAiDraftSnapshot] = useState<{
+    summary: string;
+    instructions: string;
+    warningSigns: string;
+    previous: {
+      diagnosisSummary: string;
+      dischargeInstructions: string;
+      warningSigns: string;
+      noInstructionsReason: string;
+    };
+  } | null>(null);
   const draftInitializedRef = useRef(false);
   const revisionRef = useRef(0);
   const lastSavedFingerprintRef = useRef("");
@@ -1318,6 +1337,7 @@ function VisitCloseout({
     setFollowUpAssignedTo(fields.followUpAssignedTo);
     setDocumentationExceptionReason(fields.documentationExceptionReason);
     setCopiedPlanSnapshot(null);
+    setAiDraftSnapshot(null);
     fieldsRef.current = fields;
   }, []);
 
@@ -1476,10 +1496,75 @@ function VisitCloseout({
         ? "instructions_edited"
         : "copied";
 
+  const canDraftHomeCareWithAi = role === "admin" || role === "veterinarian";
+  const draftHomeCareMutation = trpc.ai.draftHomeCare.useMutation({
+    onError: (error) => toast.error(error.message),
+  });
+  const aiDraftState = !aiDraftSnapshot
+    ? null
+    : dischargeInstructions === aiDraftSnapshot.instructions &&
+        diagnosisSummary === aiDraftSnapshot.summary &&
+        warningSigns === aiDraftSnapshot.warningSigns
+      ? "drafted"
+      : "edited";
+
+  async function draftOwnerHandoffWithAi() {
+    if (clinicalLocked || !canDraftClinical || !canDraftHomeCareWithAi) return;
+    const previous = {
+      diagnosisSummary,
+      dischargeInstructions,
+      warningSigns,
+      noInstructionsReason,
+    };
+    const draft = await draftHomeCareMutation
+      .mutateAsync({
+        appointmentId,
+        typedSummary: diagnosisSummary.trim() || undefined,
+        typedHomeCare: dischargeInstructions.trim() || undefined,
+        typedWarningSigns: warningSigns.trim() || undefined,
+      })
+      .catch(() => null);
+    if (!draft) return;
+    // Summary and warning signs are replaced only when empty or still the
+    // previous AI text; the clinician's own wording is never overwritten
+    // without being sent to the draft as source.
+    const keepSummary =
+      diagnosisSummary.trim() &&
+      diagnosisSummary !== aiDraftSnapshot?.summary;
+    const keepWarnings =
+      warningSigns.trim() && warningSigns !== aiDraftSnapshot?.warningSigns;
+    const next = {
+      summary: keepSummary ? diagnosisSummary : draft.summary,
+      instructions: homeCareWithNextVisit(draft),
+      warningSigns: keepWarnings ? warningSigns : draft.warningSigns,
+    };
+    setDiagnosisSummary(next.summary);
+    setDischargeInstructions(next.instructions);
+    setWarningSigns(next.warningSigns);
+    setNoInstructionsReason("");
+    setCopiedPlanSnapshot(null);
+    setAiDraftSnapshot({
+      ...next,
+      previous: aiDraftSnapshot?.previous ?? previous,
+    });
+    toast.success("Draft added. Read it and edit before you sign.");
+  }
+
+  function undoAiOwnerHandoffDraft() {
+    if (!aiDraftSnapshot || clinicalLocked) return;
+    const { previous } = aiDraftSnapshot;
+    setDiagnosisSummary(previous.diagnosisSummary);
+    setDischargeInstructions(previous.dischargeInstructions);
+    setWarningSigns(previous.warningSigns);
+    setNoInstructionsReason(previous.noInstructionsReason);
+    setAiDraftSnapshot(null);
+  }
+
   function copySoapPlanToOwnerInstructions() {
     if (!normalizedSoapPlan || clinicalLocked || !canDraftClinical) return;
     setDischargeInstructions(normalizedSoapPlan);
     setNoInstructionsReason("");
+    setAiDraftSnapshot(null);
     setCopiedPlanSnapshot({
       plan: normalizedSoapPlan,
       instructions: normalizedSoapPlan,
@@ -2055,6 +2140,11 @@ function VisitCloseout({
               soapPlan={soapPlan}
               planCopyState={planCopyState}
               onCopySoapPlan={copySoapPlanToOwnerInstructions}
+              canDraftWithAi={canDraftHomeCareWithAi}
+              onDraftWithAi={() => void draftOwnerHandoffWithAi()}
+              aiDraftPending={draftHomeCareMutation.isPending}
+              aiDraftState={aiDraftState}
+              onUndoAiDraft={undoAiOwnerHandoffDraft}
               linkedSoapCount={data.linkedSoapCount}
               missingSoapReplacement={data.missingSoapReplacement}
               soapReplacementHref={
@@ -2471,6 +2561,11 @@ type ClinicalCloseoutFormProps = {
     | "instructions_edited"
     | "plan_changed";
   onCopySoapPlan: () => void;
+  canDraftWithAi: boolean;
+  onDraftWithAi: () => void;
+  aiDraftPending: boolean;
+  aiDraftState: "drafted" | "edited" | null;
+  onUndoAiDraft: () => void;
   linkedSoapCount: number;
   missingSoapReplacement: { sourceNoteId: string } | null;
   soapReplacementHref: string | null;
@@ -2508,7 +2603,7 @@ function ClinicalCloseoutForm(props: ClinicalCloseoutFormProps) {
       ? "Finalize or discard the SOAP draft before signing clinical closeout."
       : null,
     !props.dischargeInstructions.trim() && !props.noInstructionsReason.trim()
-      ? "Enter home-care instructions or a clinical reason why none are needed."
+      ? 'Write home-care instructions, or tick "No home care needed".'
       : null,
     !props.prescriptionDisposition
       ? "Confirm the prescription disposition."
@@ -2569,11 +2664,45 @@ function ClinicalCloseoutForm(props: ClinicalCloseoutFormProps) {
         id="closeout-diagnosis"
         value={props.diagnosisSummary}
         onChange={(event) => props.setDiagnosisSummary(event.target.value)}
-        rows={3}
+        rows={props.diagnosisSummary ? 4 : 3}
         className="mt-1"
       />
     </div>
   );
+
+  const [noHomeCareChosen, setNoHomeCareChosen] = useState(false);
+  // The server draft can arrive after mount, so a saved reason also counts.
+  const noHomeCare =
+    noHomeCareChosen ||
+    (props.noInstructionsReason.trim().length > 0 &&
+      !props.dischargeInstructions.trim());
+  const homeCareStatus: { text: string; tone: string } | null =
+    props.aiDraftState === "drafted"
+      ? {
+          text: "AI draft from this visit's record. Read it and fix anything that isn't right before you sign.",
+          tone: "border-amber-500/40 bg-amber-500/10",
+        }
+      : props.aiDraftState === "edited"
+        ? {
+            text: "You've edited the AI draft. Give it a final read before you sign.",
+            tone: "border-emerald-500/40 bg-emerald-500/10",
+          }
+        : props.planCopyState === "copied"
+          ? {
+              text: "Copied from the Plan. Reword it for the owner before you sign.",
+              tone: "border-amber-500/40 bg-amber-500/10",
+            }
+          : props.planCopyState === "instructions_edited"
+            ? {
+                text: "Edited after copying the Plan. Give it a final read before you sign.",
+                tone: "border-emerald-500/40 bg-emerald-500/10",
+              }
+            : props.planCopyState === "plan_changed"
+              ? {
+                  text: "The visit Plan changed after you copied it. Check that these instructions still match.",
+                  tone: "border-amber-500/40 bg-amber-500/10",
+                }
+              : null;
 
   return (
     <div className="space-y-4 rounded-md border border-border p-4">
@@ -2631,77 +2760,126 @@ function ClinicalCloseoutForm(props: ClinicalCloseoutFormProps) {
           <div>
             <label
               className="text-sm font-medium"
-              htmlFor="closeout-instructions"
+              htmlFor={
+                noHomeCare ? "closeout-no-instructions" : "closeout-instructions"
+              }
             >
               Home-care instructions <span aria-hidden="true">*</span>
             </label>
             <p className="text-xs text-muted-foreground">
-              Internal SOAP content is never added automatically. Copy the Plan
-              only as a starting point, then review the owner-facing wording.
+              {props.canDraftWithAi
+                ? "What the owner should do at home. Draft with AI writes it from today's visit note; you read and edit it before signing."
+                : "What the owner should do at home, in plain words for the owner."}
             </p>
           </div>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={!props.soapPlan.trim() || props.isSaving}
-            onClick={props.onCopySoapPlan}
+          {!noHomeCare ? (
+            <div className="flex flex-wrap gap-2">
+              {props.canDraftWithAi ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={props.aiDraftPending || props.isSaving}
+                  onClick={props.onDraftWithAi}
+                >
+                  {props.aiDraftPending ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : (
+                    <Sparkles className="mr-2 h-4 w-4" />
+                  )}
+                  {props.aiDraftPending
+                    ? "Drafting..."
+                    : props.aiDraftState
+                      ? "Draft again"
+                      : "Draft with AI"}
+                </Button>
+              ) : null}
+              {props.soapPlan.trim() ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={props.isSaving}
+                  onClick={props.onCopySoapPlan}
+                >
+                  <Copy className="mr-2 h-4 w-4" />
+                  Copy from Plan
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+        {!noHomeCare && homeCareStatus ? (
+          <div
+            className={`mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs ${homeCareStatus.tone}`}
+            role="status"
+            aria-live="polite"
           >
-            <Copy className="mr-2 h-4 w-4" />
-            Copy from Plan
-          </Button>
-        </div>
-        <div
-          className={`mt-2 rounded-md border px-3 py-2 text-xs ${
-            props.planCopyState === "copied" ||
-            props.planCopyState === "plan_changed"
-              ? "border-amber-500/40 bg-amber-500/10"
-              : props.planCopyState === "instructions_edited"
-                ? "border-emerald-500/40 bg-emerald-500/10"
-                : "border-border bg-muted/20 text-muted-foreground"
-          }`}
-          role="status"
-          aria-live="polite"
-        >
-          {props.planCopyState === "copied"
-            ? "Copied from the current Plan. Review and edit the text below before signing the owner handoff."
-            : props.planCopyState === "instructions_edited"
-              ? "Owner instructions were edited after the Plan was copied. Verify the final wording before signing."
-              : props.planCopyState === "plan_changed"
-                ? "The SOAP Plan changed after the last copy. Review both records and copy again only if the owner instructions should be replaced."
-                : props.soapPlan.trim()
-                  ? "The current Plan is available. Existing owner instructions stay unchanged unless you copy it."
-                  : "Add or load a SOAP Plan before using the copy action."}
-        </div>
-        <Textarea
-          id="closeout-instructions"
-          value={props.dischargeInstructions}
-          onChange={(event) => {
-            props.setDischargeInstructions(event.target.value);
-            if (event.target.value) props.setNoInstructionsReason("");
-          }}
-          rows={5}
-          className="mt-1"
-          placeholder="Medication administration, diet, activity, wound care, or monitoring instructions reviewed with the owner."
-        />
-      </div>
-      <div>
-        <label
-          className="text-sm font-medium"
-          htmlFor="closeout-no-instructions"
-        >
-          If none, clinical reason <span aria-hidden="true">*</span>
+            <span>{homeCareStatus.text}</span>
+            {props.aiDraftState ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-7 px-2 text-xs"
+                onClick={props.onUndoAiDraft}
+              >
+                Undo draft
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+        {!noHomeCare ? (
+          <Textarea
+            id="closeout-instructions"
+            value={props.dischargeInstructions}
+            onChange={(event) => {
+              props.setDischargeInstructions(event.target.value);
+              if (event.target.value) props.setNoInstructionsReason("");
+            }}
+            rows={props.dischargeInstructions ? 8 : 5}
+            className="mt-1"
+            placeholder="Rest, food and water, activity, comfort, and anything to do or avoid at home over the next few days."
+          />
+        ) : null}
+        <label className="mt-2 flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="h-4 w-4"
+            checked={noHomeCare}
+            onChange={(event) => {
+              if (event.target.checked) {
+                setNoHomeCareChosen(true);
+                props.setDischargeInstructions("");
+                props.setNoInstructionsReason(
+                  props.noInstructionsReason || DEFAULT_NO_HOME_CARE_REASON,
+                );
+              } else {
+                setNoHomeCareChosen(false);
+                props.setNoInstructionsReason("");
+              }
+            }}
+          />
+          No home care needed for this visit
         </label>
-        <Input
-          id="closeout-no-instructions"
-          value={props.noInstructionsReason}
-          onChange={(event) => {
-            props.setNoInstructionsReason(event.target.value);
-            if (event.target.value) props.setDischargeInstructions("");
-          }}
-          className="mt-1"
-          placeholder="Example: No additional home care needed for this technician visit"
-        />
+        {noHomeCare ? (
+          <div className="mt-2">
+            <label
+              className="text-xs text-muted-foreground"
+              htmlFor="closeout-no-instructions"
+            >
+              Reason (kept in the record; edit if you like)
+            </label>
+            <Input
+              id="closeout-no-instructions"
+              value={props.noInstructionsReason}
+              onChange={(event) =>
+                props.setNoInstructionsReason(event.target.value)
+              }
+              className="mt-1"
+              placeholder={DEFAULT_NO_HOME_CARE_REASON}
+            />
+          </div>
+        ) : null}
       </div>
       <div>
         <label className="text-sm font-medium" htmlFor="closeout-warning-signs">
@@ -2712,7 +2890,7 @@ function ClinicalCloseoutForm(props: ClinicalCloseoutFormProps) {
           id="closeout-warning-signs"
           value={props.warningSigns}
           onChange={(event) => props.setWarningSigns(event.target.value)}
-          rows={3}
+          rows={props.warningSigns ? 5 : 3}
           className="mt-1"
         />
       </div>

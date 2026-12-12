@@ -309,15 +309,28 @@ describe("clinic encounter workspace", () => {
     );
     expect(workspaceSource).toContain('setNoInstructionsReason("")');
     expect(workspaceSource).toContain(
-      "Internal SOAP content is never added automatically",
-    );
-    expect(workspaceSource).toContain(
-      "The SOAP Plan changed after the last copy",
+      "The visit Plan changed after you copied it",
     );
     for (const source of [workspaceSource, ambulatorySoapSource]) {
       expect(source).not.toContain("localStorage");
       expect(source).not.toContain("sessionStorage");
     }
+  });
+
+  it("drafts the owner handoff with AI only on explicit action, with undo", () => {
+    expect(workspaceSource).toContain("trpc.ai.draftHomeCare.useMutation");
+    expect(workspaceSource).toContain("Draft with AI");
+    expect(workspaceSource).toContain("Undo draft");
+    expect(workspaceSource).toContain("homeCareWithNextVisit(draft)");
+    // Only clinicians who sign SOAP notes see the AI action.
+    expect(workspaceSource).toContain(
+      'const canDraftHomeCareWithAi = role === "admin" || role === "veterinarian"',
+    );
+    // The clinician's own summary and warning signs are not overwritten.
+    expect(workspaceSource).toContain("const keepSummary =");
+    expect(workspaceSource).toContain("const keepWarnings =");
+    expect(workspaceSource).toContain("No home care needed for this visit");
+    expect(workspaceSource).not.toContain("Medication administration");
   });
 
   it("makes compact field closeout exception-driven without weakening safeguards", () => {
