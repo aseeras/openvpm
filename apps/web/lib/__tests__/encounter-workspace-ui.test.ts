@@ -343,6 +343,14 @@ describe("clinic encounter workspace", () => {
     expect(workspaceSource).toContain("hidden={props.hidePrescriptionQuestion}");
   });
 
+  it("offers the booked service as a one-tap charge, never adding it silently", () => {
+    expect(workspaceSource).toContain("bookedTypeName={appointment.typeName ?? null}");
+    expect(workspaceSource).toContain("matchBookedService(");
+    expect(workspaceSource).toContain(
+      "onClick={() => addCatalogItem(suggestedBookedService, 1)}",
+    );
+  });
+
   it("makes compact field closeout exception-driven without weakening safeguards", () => {
     expect(workspaceSource).toContain("compactPendingActions");
     expect(workspaceSource).toContain("still needed");

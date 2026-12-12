@@ -70,6 +70,7 @@ import {
   isAppointmentPatientSearchInputValid,
 } from "@/lib/scheduling/appointment-policy";
 import { ServicePicker } from "@/components/billing/service-picker";
+import { matchBookedService } from "@/lib/billing/booked-service";
 import { CapturePhotos } from "@/components/records/capture-photos";
 import { ConsentSign } from "@/components/records/consent-sign";
 import { EncounterVitalsCard } from "@/components/records/encounter-vitals-card";
@@ -1020,6 +1021,7 @@ export default function EncounterWorkspacePage() {
             }
             invoiceStateLoading={invoicesQuery.isLoading}
             linkedPrescriptions={closeoutQuery.data?.medications ?? []}
+            bookedTypeName={appointment.typeName ?? null}
           />
         </div>
       </div>
@@ -3955,6 +3957,7 @@ function ChargeCapture({
   invoiceStateReady,
   invoiceStateLoading,
   linkedPrescriptions,
+  bookedTypeName = null,
 }: {
   appointmentId: string;
   clientId: string | null;
@@ -3978,6 +3981,8 @@ function ChargeCapture({
     dispenseChargeStatus: "pending" | "invoiced" | "waived" | null;
     dispenseChargeDescription: string | null;
   }>;
+  /** The visit's booked type, offered as a one-tap charge when it is priced. */
+  bookedTypeName?: string | null;
 }) {
   const utils = trpc.useUtils();
   const isOnline = useOnlineStatus();
@@ -4151,6 +4156,18 @@ function ChargeCapture({
   ]);
 
   const selected = catalog.find((entry) => entry.id === selectedCatalogId);
+  const bookedService = matchBookedService(
+    bookedTypeName,
+    catalog.filter((entry) => entry.itemType === "service"),
+  );
+  const suggestedBookedService =
+    bookedService &&
+    !items.some(
+      (item) =>
+        item.itemType === "service" && item.itemId === bookedService.itemId,
+    )
+      ? bookedService
+      : null;
   const readyVisitPrescriptionCharges = catalog.filter(
     (entry) =>
       entry.sourceDispenseChargeId &&
@@ -4492,6 +4509,26 @@ function ChargeCapture({
                   className="mt-3"
                 >
                   <Link href="/inventory">Review inventory units</Link>
+                </Button>
+              </div>
+            ) : null}
+            {suggestedBookedService &&
+            items.length < BILLING_INVOICE_MAX_ITEMS ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2">
+                <p className="text-sm">
+                  Booked as{" "}
+                  <span className="font-medium">
+                    {suggestedBookedService.name}
+                  </span>{" "}
+                  · {fmt(suggestedBookedService.defaultPrice)}
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => addCatalogItem(suggestedBookedService, 1)}
+                >
+                  <Plus className="mr-2 h-4 w-4" />
+                  Add to charges
                 </Button>
               </div>
             ) : null}
