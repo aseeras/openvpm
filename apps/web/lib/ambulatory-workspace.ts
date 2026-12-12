@@ -9,6 +9,12 @@ export interface AmbulatoryWorkspaceSettings {
   measurementSystem: MeasurementSystem;
   bodyConditionScale: BodyConditionScale;
   compactCloseout: boolean;
+  /**
+   * False for practices that never prescribe (for example holistic or
+   * acupuncture-only practices). Closeout then records "No prescription
+   * needed" without asking, unless a prescription is linked to the visit.
+   */
+  prescribesMedications: boolean;
 }
 
 export const DEFAULT_AMBULATORY_WORKSPACE_SETTINGS: AmbulatoryWorkspaceSettings =
@@ -17,6 +23,7 @@ export const DEFAULT_AMBULATORY_WORKSPACE_SETTINGS: AmbulatoryWorkspaceSettings 
     measurementSystem: "metric",
     bodyConditionScale: 9,
     compactCloseout: true,
+    prescribesMedications: true,
   };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -47,6 +54,7 @@ export function ambulatoryWorkspaceSettings(
         : "metric",
     bodyConditionScale: candidate.bodyConditionScale === 5 ? 5 : 9,
     compactCloseout: candidate.compactCloseout !== false,
+    prescribesMedications: candidate.prescribesMedications !== false,
   };
 }
 

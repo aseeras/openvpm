@@ -21,6 +21,8 @@ import {
   practices,
   telehealthVisits,
   visitRecordings,
+  appointmentTypes,
+  procedures,
 } from "@openpims/db";
 import type { Database } from "@openpims/db/client";
 import { AgentNotConfiguredError } from "@/lib/agent";
@@ -29,6 +31,12 @@ import {
   SoapDraftUnavailableError,
   draftSoapNote,
 } from "@/lib/ai/soap-draft";
+import {
+  draftHomeCare as generateHomeCareDraft,
+  hasHomeCareDraftSource,
+  HOME_CARE_DRAFT_TYPED_MAX_LENGTH,
+  HomeCareDraftUnavailableError,
+} from "@/lib/ai/home-care-draft";
 import { rateLimit } from "@/lib/rate-limit";
 import { recordUsage } from "@/lib/billing/usage";
 import { readHostedAiAccess } from "@/lib/billing/ai-access";
@@ -524,6 +532,258 @@ export const aiRouter = createRouter({
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
           message: "Could not draft the note. Try again.",
+        });
+      }
+    }),
+
+  /**
+   * AI draft of the owner take-home sheet in the visit closeout ("Draft with
+   * AI"): visit summary, home care, warning signs, and a suggested next visit,
+   * written from what was recorded for this visit. Nothing is saved here: the
+   * closeout form shows the text and the clinician reviews, edits, and signs.
+   */
+  draftHomeCare: protectedProcedure
+    .use(requireRole("admin", "veterinarian"))
+    .use(requireFeature("agent"))
+    .input(
+      z.object({
+        appointmentId: z.string().guid(),
+        typedSummary: optionalClinicalTextInput(
+          "Visit summary",
+          HOME_CARE_DRAFT_TYPED_MAX_LENGTH,
+        ),
+        typedHomeCare: optionalClinicalTextInput(
+          "Home care",
+          HOME_CARE_DRAFT_TYPED_MAX_LENGTH,
+        ),
+        typedWarningSigns: optionalClinicalTextInput(
+          "Warning signs",
+          HOME_CARE_DRAFT_TYPED_MAX_LENGTH,
+        ),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      await assertActivePractice(ctx);
+
+      const [appointment] = await ctx.db
+        .select({
+          patientId: appointments.patientId,
+          notes: appointments.notes,
+          typeName: appointmentTypes.name,
+        })
+        .from(appointments)
+        .leftJoin(
+          appointmentTypes,
+          and(
+            eq(appointmentTypes.id, appointments.typeId),
+            eq(appointmentTypes.practiceId, ctx.practiceId),
+          ),
+        )
+        .where(
+          and(
+            eq(appointments.id, input.appointmentId),
+            eq(appointments.practiceId, ctx.practiceId),
+            activePracticePredicate(ctx.practiceId),
+            isNull(appointments.deletedAt),
+          ),
+        )
+        .limit(1);
+      if (!appointment) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Appointment not found",
+        });
+      }
+      if (!appointment.patientId) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: "Attach a patient to this visit before drafting home care.",
+        });
+      }
+      const patientId = appointment.patientId;
+
+      const drafts = await rateLimit({
+        key: `home-care-draft:${ctx.practiceId}:actor:${ctx.user.id}`,
+        limit: 10,
+        windowMs: 60_000,
+      });
+      if (!drafts.success) {
+        throw new TRPCError({
+          code: "TOO_MANY_REQUESTS",
+          message: "Too many drafts at once. Wait a minute and try again.",
+        });
+      }
+
+      const [[patient], allergies, problems, visitNotes, visitProcedures] =
+        await Promise.all([
+          ctx.db
+            .select({
+              name: patients.name,
+              species: patients.species,
+              breed: patients.breed,
+              sex: patients.sex,
+              dob: patients.dob,
+            })
+            .from(patients)
+            .where(
+              and(
+                eq(patients.id, patientId),
+                eq(patients.practiceId, ctx.practiceId),
+                isNull(patients.deletedAt),
+              ),
+            )
+            .limit(1),
+          ctx.db
+            .select({
+              allergen: patientAllergies.allergen,
+              severity: patientAllergies.severity,
+            })
+            .from(patientAllergies)
+            .innerJoin(
+              patients,
+              and(
+                eq(patients.id, patientAllergies.patientId),
+                eq(patients.practiceId, ctx.practiceId),
+              ),
+            )
+            .where(
+              and(
+                eq(patientAllergies.patientId, patientId),
+                isNull(patientAllergies.deletedAt),
+                sql`not exists (
+                  select 1
+                  from ${clinicalRecordCorrections} as allergy_correction
+                  where allergy_correction.practice_id = ${ctx.practiceId}
+                    and allergy_correction.patient_allergy_id = ${patientAllergies.id}
+                )`,
+              ),
+            ),
+          ctx.db
+            .select({
+              description: problemList.description,
+              status: problemList.status,
+            })
+            .from(problemList)
+            .where(
+              and(
+                eq(problemList.patientId, patientId),
+                eq(problemList.practiceId, ctx.practiceId),
+                isNull(problemList.deletedAt),
+              ),
+            ),
+          ctx.db
+            .select({
+              status: soapNotes.status,
+              subjective: soapNotes.subjective,
+              objective: soapNotes.objective,
+              assessment: soapNotes.assessment,
+              plan: soapNotes.plan,
+            })
+            .from(soapNotes)
+            .where(
+              and(
+                eq(soapNotes.appointmentId, input.appointmentId),
+                eq(soapNotes.patientId, patientId),
+                eq(soapNotes.practiceId, ctx.practiceId),
+                isNull(soapNotes.deletedAt),
+                sql`not exists (
+                  select 1
+                  from ${clinicalRecordCorrections}
+                  where ${clinicalRecordCorrections.practiceId} = ${ctx.practiceId}
+                    and ${clinicalRecordCorrections.soapNoteId} = ${soapNotes.id}
+                )`,
+              ),
+            )
+            .orderBy(soapNotes.createdAt)
+            .limit(5),
+          ctx.db
+            .select({
+              name: procedures.name,
+              description: procedures.description,
+              notes: procedures.notes,
+            })
+            .from(procedures)
+            .where(
+              and(
+                eq(procedures.appointmentId, input.appointmentId),
+                eq(procedures.patientId, patientId),
+                eq(procedures.practiceId, ctx.practiceId),
+                isNull(procedures.deletedAt),
+              ),
+            )
+            .orderBy(procedures.createdAt)
+            .limit(20),
+        ]);
+
+      if (!patient) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Patient not found",
+        });
+      }
+
+      const checkIn = await latestPatientCheckIn(
+        ctx.db,
+        ctx.practiceId,
+        patientId,
+      );
+      const context = {
+        patient,
+        visitType: appointment.typeName ?? null,
+        appointmentNotes: appointment.notes,
+        activeProblems: problems,
+        allergies,
+        soapNotes: visitNotes,
+        procedures: visitProcedures,
+        ownerCheckIn: checkIn
+          ? formatCheckInForClinicalContext(checkIn.answers) || undefined
+          : undefined,
+        typed: {
+          summary: input.typedSummary,
+          homeCare: input.typedHomeCare,
+          warningSigns: input.typedWarningSigns,
+        },
+      };
+      if (!hasHomeCareDraftSource(context)) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message:
+            "There's nothing recorded for this visit yet. Write the visit note (or a few words in the home-care box) first, then draft.",
+        });
+      }
+
+      if (!(await lockPracticeForExternalSideEffects(ctx.db, ctx.practiceId))) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: RECOVERY_HOLD_BLOCK_MESSAGE,
+        });
+      }
+      const aiAccess = await readHostedAiAccess(ctx.db, ctx.practiceId);
+      if (!aiAccess) throw practiceNotFound();
+      if (!aiAccess.allowed) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: aiAccess.message ?? "OpenVPM AI is not available.",
+        });
+      }
+
+      try {
+        const draft = await generateHomeCareDraft(context);
+        await recordUsage({ practiceId: ctx.practiceId, kind: "ai_run" });
+        return draft;
+      } catch (e) {
+        if (e instanceof AgentNotConfiguredError) {
+          throw new TRPCError({
+            code: "PRECONDITION_FAILED",
+            message: e.message,
+          });
+        }
+        if (e instanceof HomeCareDraftUnavailableError) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: e.message });
+        }
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Could not draft home care. Try again.",
         });
       }
     }),

@@ -132,6 +132,8 @@ test("runs the synthetic patient-chart to field-closeout flow", async ({
   await expect(page.getByLabel("Subjective")).toHaveValue(
     `Synthetic appetite and gait history ${evidenceTag}.`,
   );
+  // Vitals are optional and folded behind "Add vitals".
+  await page.getByRole("button", { name: "Add vitals" }).click();
   await page.getByLabel("Temp (F)").fill("101.5");
   const weightInput = page.getByLabel("Weight (lb)");
   await expect(weightInput).toHaveAttribute("min", "0.003");
@@ -274,7 +276,7 @@ test("runs the synthetic patient-chart to field-closeout flow", async ({
   await page.getByRole("button", { name: "Review and finish" }).click();
   await expect(page.getByText("Finish field visit").first()).toBeVisible();
   await page.getByRole("button", { name: "Copy from Plan" }).click();
-  await expect(page.getByText("Copied from the current Plan.")).toBeVisible();
+  await expect(page.getByText("Copied from the Plan.")).toBeVisible();
   await page.getByLabel("Prescriptions").selectOption("prescribed");
   await page.getByLabel("Follow-up").selectOption("none");
   await page.getByRole("button", { name: "Finalize clinical handoff" }).click();
