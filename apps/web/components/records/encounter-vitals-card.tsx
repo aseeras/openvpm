@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Activity, Loader2 } from "lucide-react";
+import { Activity, Loader2, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { trpc } from "@/lib/trpc";
 import {
@@ -229,12 +229,16 @@ export function EncounterVitalsCard({
   const [form, setForm] = useState<VitalsFormState>(() => ({
     ...EMPTY_VITALS_FORM,
   }));
+  // Vitals are optional, so the form stays folded behind one button until
+  // someone actually has a measurement to record.
+  const [formOpen, setFormOpen] = useState(false);
   const vitalsQuery = trpc.vitals.listByAppointment.useQuery({
     appointmentId,
   });
   const recordVitals = trpc.vitals.record.useMutation({
     onSuccess: async () => {
       setForm({ ...EMPTY_VITALS_FORM });
+      setFormOpen(false);
       toast.success("Visit vitals recorded");
       await Promise.all([
         utils.patients.getById.invalidate(),
@@ -335,13 +339,26 @@ export function EncounterVitalsCard({
           <div>
             <CardTitle>Visit vitals</CardTitle>
             <CardDescription>
-              Measurements recorded here stay attached to this appointment.
+              Optional. Record a temperature, weight, or other measurement when
+              you take one.
             </CardDescription>
           </div>
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
-        {canRecord ? (
+        {canRecord && !formOpen ? (
+          <div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setFormOpen(true)}
+            >
+              <Plus className="mr-2 h-4 w-4" />
+              Add vitals
+            </Button>
+          </div>
+        ) : canRecord ? (
           <form onSubmit={submitVitals} className="space-y-3">
             {!isOnline ? (
               <div
@@ -470,7 +487,19 @@ export function EncounterVitalsCard({
                 onChange={updateField}
               />
             </label>
-            <div className="flex justify-end">
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={recordVitals.isPending}
+                onClick={() => {
+                  setForm({ ...EMPTY_VITALS_FORM });
+                  setFormOpen(false);
+                }}
+              >
+                Cancel
+              </Button>
               <Button type="submit" size="sm" disabled={!canSubmit}>
                 {recordVitals.isPending ? (
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -493,119 +522,131 @@ export function EncounterVitalsCard({
           </div>
         )}
 
-        <div className="border-t border-border pt-4">
-          {vitalsQuery.error || vitalsMissing ? (
-            <div className="rounded-md border border-destructive bg-destructive/10 p-3 text-sm text-destructive">
-              Unable to load visit vitals. Refresh before relying on this chart.
-            </div>
-          ) : vitalsQuery.isLoading ? (
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Loading visit vitals...
-            </div>
-          ) : vitals.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              No vitals recorded for this visit.
-            </p>
-          ) : (
-            <div className="space-y-3">
-              {vitals.map((vital) => (
-                <div
-                  key={vital.id}
-                  className={cn(
-                    "rounded-md border border-border bg-muted/10 p-3",
-                    vital.correctionId &&
-                      "border-destructive/40 bg-destructive/5",
-                  )}
-                >
-                  <p className="mb-2 text-xs font-medium text-muted-foreground">
-                    {formatRecordedAt(vital.recordedAt, timeZone)}
-                  </p>
-                  <dl className="grid grid-cols-3 gap-x-3 gap-y-2 text-sm sm:grid-cols-6">
-                    <div>
-                      <dt className="text-xs text-muted-foreground">Temp</dt>
-                      <dd>
-                        {displayClinicalTemperature(
-                          vital.temperatureC,
-                          measurementSystem,
-                        )}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs text-muted-foreground">HR</dt>
-                      <dd>{displayMeasurement(vital.heartRateBpm, " bpm")}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs text-muted-foreground">RR</dt>
-                      <dd>
-                        {displayMeasurement(vital.respiratoryRateBpm, " bpm")}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs text-muted-foreground">Weight</dt>
-                      <dd>
-                        {displayClinicalWeight(
-                          vital.weightKg,
-                          measurementSystem,
-                        )}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs text-muted-foreground">BCS</dt>
-                      <dd>
-                        {displayMeasurement(vital.bodyConditionScore)}
-                        {vital.bodyConditionScore
-                          ? ` / ${vital.bodyConditionScale}`
-                          : ""}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs text-muted-foreground">Pain</dt>
-                      <dd>{displayMeasurement(vital.painScore)}</dd>
-                    </div>
-                  </dl>
-                  {vital.mucousMembrane || vital.capillaryRefillSec ? (
-                    <p className="mt-2 text-xs text-muted-foreground">
-                      MM {vital.mucousMembrane ?? "—"} · CRT{" "}
-                      {displayMeasurement(vital.capillaryRefillSec, " sec")}
-                    </p>
-                  ) : null}
-                  {vital.notes ? (
-                    <p className="mt-2 whitespace-pre-wrap text-sm">
-                      {vital.notes}
-                    </p>
-                  ) : null}
-                  <ClinicalCorrectionControl
-                    correction={
+        {canRecord &&
+        !formOpen &&
+        !vitalsQuery.error &&
+        !vitalsMissing &&
+        !vitalsQuery.isLoading &&
+        vitals.length === 0 ? null : (
+          <div className="border-t border-border pt-4">
+            {vitalsQuery.error || vitalsMissing ? (
+              <div className="rounded-md border border-destructive bg-destructive/10 p-3 text-sm text-destructive">
+                Unable to load visit vitals. Refresh before relying on this
+                chart.
+              </div>
+            ) : vitalsQuery.isLoading ? (
+              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Loading visit vitals...
+              </div>
+            ) : vitals.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                No vitals recorded for this visit.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {vitals.map((vital) => (
+                  <div
+                    key={vital.id}
+                    className={cn(
+                      "rounded-md border border-border bg-muted/10 p-3",
                       vital.correctionId &&
-                      vital.correctionReason &&
-                      vital.correctedAt
-                        ? {
-                            id: vital.correctionId,
-                            reason: vital.correctionReason,
-                            correctedAt: vital.correctedAt,
-                            correctedByName: vital.correctedByName,
-                          }
-                        : null
-                    }
-                    canCorrect={canCorrect}
-                    isPending={
-                      correctVital.isPending &&
-                      correctVital.variables?.recordId === vital.id
-                    }
-                    onCorrect={(reason) =>
-                      correctVital.mutateAsync({
-                        patientId,
-                        recordId: vital.id,
-                        reason,
-                      })
-                    }
-                  />
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+                        "border-destructive/40 bg-destructive/5",
+                    )}
+                  >
+                    <p className="mb-2 text-xs font-medium text-muted-foreground">
+                      {formatRecordedAt(vital.recordedAt, timeZone)}
+                    </p>
+                    <dl className="grid grid-cols-3 gap-x-3 gap-y-2 text-sm sm:grid-cols-6">
+                      <div>
+                        <dt className="text-xs text-muted-foreground">Temp</dt>
+                        <dd>
+                          {displayClinicalTemperature(
+                            vital.temperatureC,
+                            measurementSystem,
+                          )}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs text-muted-foreground">HR</dt>
+                        <dd>
+                          {displayMeasurement(vital.heartRateBpm, " bpm")}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs text-muted-foreground">RR</dt>
+                        <dd>
+                          {displayMeasurement(vital.respiratoryRateBpm, " bpm")}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs text-muted-foreground">
+                          Weight
+                        </dt>
+                        <dd>
+                          {displayClinicalWeight(
+                            vital.weightKg,
+                            measurementSystem,
+                          )}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs text-muted-foreground">BCS</dt>
+                        <dd>
+                          {displayMeasurement(vital.bodyConditionScore)}
+                          {vital.bodyConditionScore
+                            ? ` / ${vital.bodyConditionScale}`
+                            : ""}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs text-muted-foreground">Pain</dt>
+                        <dd>{displayMeasurement(vital.painScore)}</dd>
+                      </div>
+                    </dl>
+                    {vital.mucousMembrane || vital.capillaryRefillSec ? (
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        MM {vital.mucousMembrane ?? "—"} · CRT{" "}
+                        {displayMeasurement(vital.capillaryRefillSec, " sec")}
+                      </p>
+                    ) : null}
+                    {vital.notes ? (
+                      <p className="mt-2 whitespace-pre-wrap text-sm">
+                        {vital.notes}
+                      </p>
+                    ) : null}
+                    <ClinicalCorrectionControl
+                      correction={
+                        vital.correctionId &&
+                        vital.correctionReason &&
+                        vital.correctedAt
+                          ? {
+                              id: vital.correctionId,
+                              reason: vital.correctionReason,
+                              correctedAt: vital.correctedAt,
+                              correctedByName: vital.correctedByName,
+                            }
+                          : null
+                      }
+                      canCorrect={canCorrect}
+                      isPending={
+                        correctVital.isPending &&
+                        correctVital.variables?.recordId === vital.id
+                      }
+                      onCorrect={(reason) =>
+                        correctVital.mutateAsync({
+                          patientId,
+                          recordId: vital.id,
+                          reason,
+                        })
+                      }
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </CardContent>
     </Card>
   );
