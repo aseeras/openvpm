@@ -333,6 +333,16 @@ describe("clinic encounter workspace", () => {
     expect(workspaceSource).not.toContain("Medication administration");
   });
 
+  it("answers the prescription question for practices that never prescribe", () => {
+    expect(workspaceSource).toContain(
+      "!prescribesMedications && (data?.activeMedications.length ?? 0) === 0",
+    );
+    expect(workspaceSource).toContain(
+      'if (prescriptionDisposition === "") setPrescriptionDisposition("not_needed")',
+    );
+    expect(workspaceSource).toContain("hidden={props.hidePrescriptionQuestion}");
+  });
+
   it("makes compact field closeout exception-driven without weakening safeguards", () => {
     expect(workspaceSource).toContain("compactPendingActions");
     expect(workspaceSource).toContain("still needed");

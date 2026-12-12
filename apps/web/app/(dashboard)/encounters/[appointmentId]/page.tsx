@@ -938,6 +938,9 @@ export default function EncounterWorkspacePage() {
               closeoutQuery={closeoutQuery}
               invoicesQuery={invoicesQuery}
               compact={ambulatoryProfile?.compactCloseout === true}
+              prescribesMedications={
+                ambulatoryProfile?.prescribesMedications !== false
+              }
               soapPlan={ambulatorySoapPlan}
             />
           ) : null}
@@ -1210,6 +1213,7 @@ function VisitCloseout({
   closeoutQuery,
   invoicesQuery,
   compact = false,
+  prescribesMedications = true,
   soapPlan = "",
 }: {
   appointment: {
@@ -1228,6 +1232,7 @@ function VisitCloseout({
   closeoutQuery: CloseoutQueryState;
   invoicesQuery: InvoiceQueryState;
   compact?: boolean;
+  prescribesMedications?: boolean;
   soapPlan?: string;
 }) {
   const utils = trpc.useUtils();
@@ -1487,6 +1492,22 @@ function VisitCloseout({
   const amendingClinical = Boolean(closeout?.amendmentDraft);
   const clinicalLocked = signedClinical && !amendingClinical;
   const isCompleted = closeout?.status === "completed";
+  // Practices that never prescribe answer the prescription question
+  // automatically, unless a prescription is linked to this visit.
+  const skipPrescriptionQuestion =
+    !prescribesMedications && (data?.activeMedications.length ?? 0) === 0;
+  useEffect(() => {
+    if (!skipPrescriptionQuestion || clinicalLocked || !canDraftClinical) return;
+    if (!draftInitializedRef.current || conflictRef.current) return;
+    if (prescriptionDisposition === "") setPrescriptionDisposition("not_needed");
+  }, [
+    skipPrescriptionQuestion,
+    clinicalLocked,
+    canDraftClinical,
+    prescriptionDisposition,
+    closeout,
+  ]);
+
   const normalizedSoapPlan = soapPlan.trim();
   const planCopyState = !copiedPlanSnapshot
     ? "available"
@@ -2155,6 +2176,7 @@ function VisitCloseout({
               soapDraft={data.soapDraft}
               soapDraftHref={`/records/new-soap/${appointment.patientId}?appointmentId=${appointmentId}`}
               linkedMedicationCount={data.activeMedications.length}
+              hidePrescriptionQuestion={skipPrescriptionQuestion}
               followUpAppointments={data.followUpAppointments}
               followUpAssignees={data.followUpAssignees}
               timeZone={data.practice.timezone}
@@ -2567,6 +2589,7 @@ type ClinicalCloseoutFormProps = {
   aiDraftState: "drafted" | "edited" | null;
   onUndoAiDraft: () => void;
   linkedSoapCount: number;
+  hidePrescriptionQuestion: boolean;
   missingSoapReplacement: { sourceNoteId: string } | null;
   soapReplacementHref: string | null;
   soapDraft: {
@@ -2895,8 +2918,10 @@ function ClinicalCloseoutForm(props: ClinicalCloseoutFormProps) {
         />
       </div>
       {props.compact ? diagnosisField : null}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div>
+      <div
+        className={`grid gap-4 ${props.hidePrescriptionQuestion ? "" : "sm:grid-cols-2"}`}
+      >
+        <div hidden={props.hidePrescriptionQuestion}>
           <label
             className="text-sm font-medium"
             htmlFor="closeout-prescriptions"
