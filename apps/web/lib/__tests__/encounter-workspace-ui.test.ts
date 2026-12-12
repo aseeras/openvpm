@@ -183,6 +183,17 @@ describe("clinic encounter workspace", () => {
     );
   });
 
+  it("keeps optional visit vitals folded behind one button in practice units", () => {
+    expect(encounterVitalsSource).toContain(
+      "const [formOpen, setFormOpen] = useState(false);",
+    );
+    expect(encounterVitalsSource).toContain("Add vitals");
+    expect(encounterVitalsSource).toContain("setFormOpen(false);");
+    expect(workspaceSource).toContain(
+      'ambulatoryProfile?.measurementSystem ?? "metric"',
+    );
+  });
+
   it("preserves patient-only vitals for historical chart entry", () => {
     expect(patientChartSource).toContain(
       "trpc.vitals.listByPatient.useQuery({ patientId })",

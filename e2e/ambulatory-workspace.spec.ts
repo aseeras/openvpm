@@ -107,6 +107,7 @@ test("runs the synthetic patient-chart to field-closeout flow", async ({
   await page.getByRole("button", { name: "Start field visit" }).click();
   await page.waitForURL(/\/encounters\/[a-f0-9-]+$/);
   await expect(page.getByText("Field visit").first()).toBeVisible();
+  await page.getByRole("button", { name: "Add vitals" }).click();
   await expect(page.getByLabel("Temp (F)")).toBeVisible();
   await expect(page.getByLabel("Weight (lb)")).toBeVisible();
   await expect(page.getByLabel("BCS (1-5)")).toBeVisible();

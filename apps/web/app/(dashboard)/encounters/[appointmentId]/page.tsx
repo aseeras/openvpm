@@ -905,9 +905,7 @@ export default function EncounterWorkspacePage() {
               }
               timeZone={taxConfigQuery.data?.timezone}
               measurementSystem={
-                isAmbulatoryWorkspace
-                  ? ambulatoryProfile?.measurementSystem
-                  : "metric"
+                ambulatoryProfile?.measurementSystem ?? "metric"
               }
               bodyConditionScale={
                 isAmbulatoryWorkspace
@@ -3782,7 +3780,9 @@ function ChargeCapture({
   const isOnline = useOnlineStatus();
   const [selectedCatalogId, setSelectedCatalogId] = useState("");
   const [productSearch, setProductSearch] = useState("");
-  const [selectedProduct, setSelectedProduct] = useState<RouterOutputs["billing"]["searchProducts"]["items"][number] | null>(null);
+  const [selectedProduct, setSelectedProduct] = useState<
+    RouterOutputs["billing"]["searchProducts"]["items"][number] | null
+  >(null);
   const [quantity, setQuantity] = useState(1);
   const [items, setItems] = useState<ChargeItem[]>([]);
   const [loadedInvoiceId, setLoadedInvoiceId] = useState<string | null>(null);
@@ -3914,9 +3914,13 @@ function ChargeCapture({
         sourcePrescriptionId: undefined as string | undefined,
         sourceDispenseChargeId: prescription.dispenseChargeId!,
       }));
-    const fetchedProducts = productsQuery.data?.pages.flatMap((page) => page.items) ?? [];
-    const availableProducts = selectedProduct && !fetchedProducts.some((product) => product.id === selectedProduct.id)
-      ? [...fetchedProducts, selectedProduct] : fetchedProducts;
+    const fetchedProducts =
+      productsQuery.data?.pages.flatMap((page) => page.items) ?? [];
+    const availableProducts =
+      selectedProduct &&
+      !fetchedProducts.some((product) => product.id === selectedProduct.id)
+        ? [...fetchedProducts, selectedProduct]
+        : fetchedProducts;
     const products = availableProducts
       .filter((product) => !linkedProductIds.has(product.id))
       .map((product) => ({
@@ -3936,7 +3940,12 @@ function ChargeCapture({
         sourceDispenseChargeId: undefined as string | undefined,
       }));
     return [...prescriptionCharges, ...services, ...products];
-  }, [linkedPrescriptions, productsQuery.data, servicesQuery.data, selectedProduct]);
+  }, [
+    linkedPrescriptions,
+    productsQuery.data,
+    servicesQuery.data,
+    selectedProduct,
+  ]);
 
   const selected = catalog.find((entry) => entry.id === selectedCatalogId);
   const readyVisitPrescriptionCharges = catalog.filter(
@@ -4284,13 +4293,26 @@ function ChargeCapture({
               </div>
             ) : null}
             <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_90px_auto] lg:grid-cols-1 xl:grid-cols-[minmax(0,1fr)_80px_auto]">
-              {catalog.length === 0 && !productSearch && !productsQuery.isFetching && !productsQuery.error ? <p className="text-sm text-muted-foreground">Charge catalog is empty. Add services or inventory products to get started.</p> : null}
+              {catalog.length === 0 &&
+              !productSearch &&
+              !productsQuery.isFetching &&
+              !productsQuery.error ? (
+                <p className="text-sm text-muted-foreground">
+                  Charge catalog is empty. Add services or inventory products to
+                  get started.
+                </p>
+              ) : null}
               <ServicePicker
                 services={catalog}
                 value={selectedCatalogId}
                 onSelect={(id) => {
                   setSelectedCatalogId(id);
-                  setSelectedProduct(productsQuery.data?.pages.flatMap((page) => page.items).find((product) => `product:${product.id}` === id) ?? null);
+                  setSelectedProduct(
+                    productsQuery.data?.pages
+                      .flatMap((page) => page.items)
+                      .find((product) => `product:${product.id}` === id) ??
+                      null,
+                  );
                 }}
                 onSearchChange={setProductSearch}
                 loading={productsQuery.isFetching}
