@@ -142,3 +142,20 @@ describe("homeCareWithNextVisit", () => {
     expect(text.length).toBe(CLOSEOUT_INSTRUCTIONS_MAX_LENGTH);
   });
 });
+
+describe("weeksFromNextVisit", () => {
+  it("reads the recheck interval from the suggested next visit", async () => {
+    const { weeksFromNextVisit } = await import("../home-care-draft-text");
+    expect(weeksFromNextVisit("Please book in about 2 weeks.")).toBe(2);
+    expect(weeksFromNextVisit("Book again in 1 to 2 weeks")).toBe(1);
+    expect(weeksFromNextVisit("A recheck in one month helps")).toBe(4);
+    expect(weeksFromNextVisit("Let's check in in a week")).toBe(1);
+    expect(weeksFromNextVisit("Book when you're ready")).toBeNull();
+    expect(weeksFromNextVisit(null)).toBeNull();
+  });
+
+  it("adds weeks to a calendar date", async () => {
+    const { addWeeksToDateInput } = await import("../home-care-draft-text");
+    expect(addWeeksToDateInput("2026-12-28", 2)).toBe("2027-01-11");
+  });
+});

@@ -58,8 +58,10 @@ import { formatDateInputForTimeZone } from "@/lib/date-input";
 import { useUnsavedChangesGuard } from "@/lib/use-unsaved-changes-guard";
 import { useOnlineStatus } from "@/lib/use-online-status";
 import {
+  addWeeksToDateInput,
   DEFAULT_NO_HOME_CARE_REASON,
   homeCareWithNextVisit,
+  weeksFromNextVisit,
 } from "@/lib/ai/home-care-draft-text";
 import {
   getVisitCompletionAction,
@@ -1520,6 +1522,40 @@ function VisitCloseout({
         : "copied";
 
   const canDraftHomeCareWithAi = role === "admin" || role === "veterinarian";
+  const { data: closeoutSession } = useSession();
+  const [suggestedRecheckWeeks, setSuggestedRecheckWeeks] = useState<
+    number | null
+  >(null);
+  const practiceToday = formatDateInputForTimeZone(
+    new Date(),
+    data?.practice.timezone,
+  );
+  const activeRecheckWeeks =
+    followUpDisposition === "needed"
+      ? ([1, 2, 4, 8].find(
+          (weeks) =>
+            followUpDueDate === addWeeksToDateInput(practiceToday, weeks),
+        ) ?? null)
+      : null;
+
+  // One tap answers the follow-up question: a recheck due in N weeks, owned
+  // by the signed-in clinician (or the practice's only veterinarian).
+  function chooseRecheckIn(weeks: number) {
+    if (clinicalLocked || !canDraftClinical) return;
+    const assignees = data?.followUpAssignees ?? [];
+    const me = assignees.find(
+      (assignee) => assignee.id === closeoutSession?.user?.id,
+    );
+    const vets = assignees.filter(
+      (assignee) => assignee.role === "veterinarian",
+    );
+    setFollowUpDisposition("needed");
+    setFollowUpAppointmentId("");
+    setFollowUpDueDate(addWeeksToDateInput(practiceToday, weeks));
+    setFollowUpAssignedTo(
+      me?.id ?? (vets.length === 1 ? vets[0]!.id : followUpAssignedTo),
+    );
+  }
   const draftHomeCareMutation = trpc.ai.draftHomeCare.useMutation({
     onError: (error) => toast.error(error.message),
   });
@@ -1570,6 +1606,7 @@ function VisitCloseout({
       ...next,
       previous: aiDraftSnapshot?.previous ?? previous,
     });
+    setSuggestedRecheckWeeks(weeksFromNextVisit(draft.nextVisit));
     toast.success("Draft added. Read it and edit before you sign.");
   }
 
@@ -2168,6 +2205,9 @@ function VisitCloseout({
               aiDraftPending={draftHomeCareMutation.isPending}
               aiDraftState={aiDraftState}
               onUndoAiDraft={undoAiOwnerHandoffDraft}
+              suggestedRecheckWeeks={suggestedRecheckWeeks}
+              activeRecheckWeeks={activeRecheckWeeks}
+              onRecheckIn={chooseRecheckIn}
               linkedSoapCount={data.linkedSoapCount}
               missingSoapReplacement={data.missingSoapReplacement}
               soapReplacementHref={
@@ -2590,6 +2630,9 @@ type ClinicalCloseoutFormProps = {
   aiDraftPending: boolean;
   aiDraftState: "drafted" | "edited" | null;
   onUndoAiDraft: () => void;
+  suggestedRecheckWeeks: number | null;
+  activeRecheckWeeks: number | null;
+  onRecheckIn: (weeks: number) => void;
   linkedSoapCount: number;
   hidePrescriptionQuestion: boolean;
   missingSoapReplacement: { sourceNoteId: string } | null;
@@ -2920,6 +2963,46 @@ function ClinicalCloseoutForm(props: ClinicalCloseoutFormProps) {
         />
       </div>
       {props.compact ? diagnosisField : null}
+      <div>
+        <p className="text-sm font-medium">Next visit</p>
+        <p className="text-xs text-muted-foreground">
+          One tap sets the follow-up below. Book the exact time from the
+          schedule whenever the owner is ready.
+        </p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {[1, 2, 4, 8].map((weeks) => (
+            <Button
+              key={weeks}
+              type="button"
+              size="sm"
+              variant={
+                props.activeRecheckWeeks === weeks ? "default" : "outline"
+              }
+              aria-pressed={props.activeRecheckWeeks === weeks}
+              onClick={() => props.onRecheckIn(weeks)}
+            >
+              {weeks === 1 ? "In 1 week" : `In ${weeks} weeks`}
+              {props.suggestedRecheckWeeks === weeks ? " (suggested)" : ""}
+            </Button>
+          ))}
+          <Button
+            type="button"
+            size="sm"
+            variant={
+              props.followUpDisposition === "none" ? "default" : "outline"
+            }
+            aria-pressed={props.followUpDisposition === "none"}
+            onClick={() => {
+              props.setFollowUpDisposition("none");
+              props.setFollowUpAppointmentId("");
+              props.setFollowUpDueDate("");
+              props.setFollowUpAssignedTo("");
+            }}
+          >
+            No follow-up needed
+          </Button>
+        </div>
+      </div>
       <div
         className={`grid gap-4 ${props.hidePrescriptionQuestion ? "" : "sm:grid-cols-2"}`}
       >

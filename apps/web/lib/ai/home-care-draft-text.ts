@@ -27,3 +27,41 @@ export function homeCareWithNextVisit(draft: {
 /** The usual reason when a clinician ticks "No home care needed". */
 export const DEFAULT_NO_HOME_CARE_REASON =
   "No special home care needed after this visit.";
+
+const NUMBER_WORDS: Record<string, number> = {
+  a: 1,
+  an: 1,
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  eight: 8,
+};
+
+/**
+ * Reads the recheck interval out of a suggested next-visit sentence ("in
+ * about 2 weeks", "in 1 to 2 weeks", "in a month"). Returns whole weeks, or
+ * null when no interval is stated. For a range, the shorter end is used.
+ */
+export function weeksFromNextVisit(text: string | null | undefined): number | null {
+  if (!text) return null;
+  const match = text
+    .toLowerCase()
+    .match(/\b(\d{1,2}|a|an|one|two|three|four|five|six|eight)\s*(?:(?:-|to|or)\s*\S+\s*)?(week|month)s?\b/);
+  if (!match) return null;
+  const count = /^\d+$/.test(match[1]!)
+    ? Number(match[1])
+    : NUMBER_WORDS[match[1]!];
+  if (!count) return null;
+  const weeks = match[2] === "month" ? count * 4 : count;
+  return weeks >= 1 && weeks <= 52 ? weeks : null;
+}
+
+/** Adds whole weeks to a YYYY-MM-DD date. */
+export function addWeeksToDateInput(dateInput: string, weeks: number): string {
+  const [year, month, day] = dateInput.split("-").map(Number);
+  const date = new Date(Date.UTC(year!, month! - 1, day! + weeks * 7));
+  return date.toISOString().slice(0, 10);
+}

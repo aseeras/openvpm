@@ -351,6 +351,14 @@ describe("clinic encounter workspace", () => {
     );
   });
 
+  it("sets the follow-up in one tap from the next-visit buttons", () => {
+    expect(workspaceSource).toContain("function chooseRecheckIn(weeks: number)");
+    expect(workspaceSource).toContain(
+      "setSuggestedRecheckWeeks(weeksFromNextVisit(draft.nextVisit))",
+    );
+    expect(workspaceSource).toContain('" (suggested)"');
+  });
+
   it("makes compact field closeout exception-driven without weakening safeguards", () => {
     expect(workspaceSource).toContain("compactPendingActions");
     expect(workspaceSource).toContain("still needed");
