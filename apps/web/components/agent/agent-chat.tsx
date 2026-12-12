@@ -33,7 +33,7 @@ const DEFAULT_SUGGESTIONS = [
   "What does my day look like?",
   "What needs my attention?",
   "Which patients are overdue for vaccinations?",
-  "What's the carprofen dose for a 12 kg dog?",
+  "What open visit times do I have tomorrow?",
 ];
 
 const PATIENT_SUGGESTIONS = [
