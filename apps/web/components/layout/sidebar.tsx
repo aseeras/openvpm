@@ -29,6 +29,7 @@ import {
   ChevronRight,
   LogOut,
   Video,
+  Dog,
 } from "lucide-react";
 import { PawMark } from "@/components/brand/paw-mark";
 import { StaffAppleConnect } from "@/components/auth/staff-apple-sign-in";
@@ -75,6 +76,12 @@ const navItems: {
     label: "Stethoscope",
     icon: HeartPulse,
     roles: ["admin", "veterinarian", "technician"],
+  },
+  {
+    href: "/acupuncture",
+    label: "Acupuncture map",
+    icon: Dog,
+    roles: ["admin", "veterinarian"],
   },
   { href: "/billing", label: "Billing", icon: Receipt, roles: allRoles },
   { href: "/inventory", label: "Inventory", icon: Package, roles: allRoles },
