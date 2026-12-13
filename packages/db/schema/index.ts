@@ -51,3 +51,4 @@ export * from "./visit-recordings";
 export * from "./telehealth";
 export * from "./appointment-check-ins";
 export * from "./tele-advice-consents";
+export * from "./records-releases";

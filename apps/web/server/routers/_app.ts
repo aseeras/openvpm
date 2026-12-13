@@ -42,6 +42,7 @@ import { bookingRouter } from "./booking";
 import { careRemindersRouter } from "./care-reminders";
 import { migrationArchiveRouter } from "./migration-archive";
 import { visitTreatmentPlansRouter } from "./visit-treatment-plans";
+import { recordsReleasesRouter } from "./records-releases";
 import { checkInsRouter } from "./check-ins";
 
 export const appRouter = createRouter({
@@ -89,6 +90,7 @@ export const appRouter = createRouter({
   careReminders: careRemindersRouter,
   migrationArchive: migrationArchiveRouter,
   visitTreatmentPlans: visitTreatmentPlansRouter,
+  recordsReleases: recordsReleasesRouter,
 });
 
 export type AppRouter = typeof appRouter;

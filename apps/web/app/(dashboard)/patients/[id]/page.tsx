@@ -31,6 +31,7 @@ import { toast } from "sonner";
 import Link from "next/link";
 import { trpc } from "@/lib/trpc";
 import { WeightCorrectionDialog } from "@/components/records/weight-correction-dialog";
+import { SendRecords } from "@/components/records/send-records";
 import {
   dateTimeLocalInputUtcInstant,
   formatDateTimeLocalInputForTimeZone,
@@ -300,6 +301,15 @@ function formatClinicalWeight(
   return measurementSystem === "us_customary"
     ? `${roundClinicalMeasurement(kilogramsToPounds(parsed))} lb`
     : `${roundClinicalMeasurement(parsed, 3)} kg`;
+}
+
+function chartFileKindLabel(file: {
+  category: string | null;
+  mimeType: string | null;
+}): string {
+  if (file.category === "lab-results") return "Lab report";
+  const kind = patientFileKind(file);
+  return kind === "consent" ? "Signed consent" : kind === "photo" ? "Photo" : "Document";
 }
 
 function PatientDetailErrorPanel({ message }: { message: string }) {
@@ -709,181 +719,226 @@ export default function PatientDetailPage() {
         : " · no due date recorded")
     : "None recorded";
 
+  /** The full chart as one PDF: every signed visit note, vitals, vaccines,
+   * problems, allergies, and a list of the other files on the chart. */
+  async function buildRecordsPdf() {
+    const [
+      problemsResult,
+      vaccinationsResult,
+      soapNotesResult,
+      prescriptionsResult,
+      vitals,
+      chartFiles,
+    ] = await Promise.all([
+      problemsQuery.refetch(),
+      vaccinationsQuery.refetch(),
+      soapNotesQuery.refetch(),
+      prescriptionsQuery.refetch(),
+      utils.vitals.listByPatient.fetch({
+        patientId: canonicalPatientId,
+        limit: 100,
+      }),
+      utils.records.listPatientFiles.fetch({ patientId: canonicalPatientId }),
+    ]);
+
+    const summaryError =
+      problemsResult.error ??
+      vaccinationsResult.error ??
+      soapNotesResult.error ??
+      prescriptionsResult.error;
+    if (summaryError) {
+      throw summaryError;
+    }
+    if (
+      !problemsResult.data ||
+      !vaccinationsResult.data ||
+      !soapNotesResult.data ||
+      !prescriptionsResult.data
+    ) {
+      throw new Error(
+        "Unable to load complete medical summary data. Please retry.",
+      );
+    }
+
+    const problems = problemsResult.data;
+    const vaccinations = vaccinationsResult.data;
+    const soapNotes = soapNotesResult.data;
+    const prescriptions = prescriptionsResult.data;
+    const { generateMedicalSummaryPdf } = await import("@/lib/pdf");
+
+    const doc = generateMedicalSummaryPdf({
+      documentTitle: "MEDICAL RECORDS",
+      maxNotes: null,
+      vitals: vitals
+        .filter((v) => !v.correctionId)
+        .map((v) => ({
+          date: formatClinicalDate(v.recordedAt, recordsTimeZone, "Unknown"),
+          temperature: formatClinicalTemperature(
+            v.temperatureC,
+            chartMeasurementSystem,
+          ),
+          heartRate: v.heartRateBpm?.toString() ?? "—",
+          respiratoryRate: v.respiratoryRateBpm?.toString() ?? "—",
+          weight: formatClinicalWeight(v.weightKg, chartMeasurementSystem),
+          bodyCondition:
+            v.bodyConditionScore !== null
+              ? `${v.bodyConditionScore} / ${v.bodyConditionScale}`
+              : "—",
+          pain: v.painScore?.toString() ?? "—",
+          notes: v.notes ?? undefined,
+        })),
+      chartFiles: chartFiles.map((file) => ({
+        name: patientFileLabel(file),
+        kind: chartFileKindLabel(file),
+        date: formatClinicalDate(
+          file.documentDate ?? file.createdAt,
+          recordsTimeZone,
+          "Unknown",
+        ),
+      })),
+      practiceName: recordsPracticeName,
+      practicePhone: recordsPracticePhone ?? undefined,
+      patientName: patientData.name,
+      species: patientData.species ?? "Unknown",
+      breed: patientData.breed ?? undefined,
+      sex: patientData.sex ?? undefined,
+      dob: patientData.dob ?? undefined,
+      color: patientData.color ?? undefined,
+      microchip: patientData.microchipNumber ?? undefined,
+      clientName: [patientData.clientFirstName, patientData.clientLastName]
+        .filter(Boolean)
+        .join(" "),
+      allergies: (patientData.allergies ?? []).map((a) => ({
+        allergen: a.allergen,
+        severity: a.severity ?? "unknown",
+        reaction: a.reaction ?? undefined,
+      })),
+      problems: problems.map((p) => ({
+        description: p.description,
+        status: p.status ?? "active",
+        onsetDate: p.onsetDate ?? undefined,
+      })),
+      vaccinations: vaccinations
+        .filter((v) => !v.correctionId)
+        .map((v) => ({
+          name: v.vaccineName,
+          date: v.administeredAt
+            ? formatClinicalDate(v.administeredAt, recordsTimeZone, "Unknown")
+            : "Unknown",
+          nextDue: v.nextDueDate
+            ? formatClinicalDate(v.nextDueDate, recordsTimeZone)
+            : undefined,
+        })),
+      recentNotes: soapNotes
+        .filter((note) => note.status === "finalized" && !note.correctionId)
+        .map((n) => ({
+          date: n.createdAt
+            ? formatClinicalDate(n.createdAt, recordsTimeZone, "Unknown")
+            : "Unknown",
+          subjective: n.subjective ?? undefined,
+          objective: n.objective ?? undefined,
+          assessment: n.assessment ?? undefined,
+          plan: n.plan ?? undefined,
+          imported: n.imported,
+          authorName: n.authorName,
+          finalizerName: n.finalizerName ?? undefined,
+          finalizedAt: n.finalizedAt
+            ? formatClinicalDateTime(n.finalizedAt, recordsTimeZone)
+            : undefined,
+          replacementForLabel: n.replacesSoapNoteId
+            ? `SOAP note dated ${formatClinicalDate(
+                soapNotes.find((source) => source.id === n.replacesSoapNoteId)
+                  ?.createdAt,
+                recordsTimeZone,
+                "unknown date",
+              )}`
+            : undefined,
+          addenda: n.addenda.map((addendum) => ({
+            content: soapSectionText(addendum.content),
+            authorName: addendum.authorName,
+            createdAt: formatClinicalDateTime(
+              addendum.createdAt,
+              recordsTimeZone,
+            ),
+          })),
+        })),
+      recordCorrections: [
+        ...(patientData.allergyHistory ?? [])
+          .filter(
+            (allergy) =>
+              Boolean(allergy.correctionId) &&
+              Boolean(allergy.correctionReason) &&
+              Boolean(allergy.correctedAt),
+          )
+          .map((allergy) => ({
+            recordLabel: `Allergy “${allergy.allergen}” recorded ${formatClinicalDate(
+              allergy.notedAt,
+              recordsTimeZone,
+              "Unknown date",
+            )}`,
+            reason: allergy.correctionReason ?? "Reason unavailable",
+            correctedByName: allergy.correctedByName ?? "Unknown clinician",
+            correctedAt: allergy.correctedAt
+              ? formatClinicalDateTime(allergy.correctedAt, recordsTimeZone)
+              : "Unknown time",
+          })),
+        ...soapNotes
+          .filter(
+            (note) =>
+              note.status === "finalized" && Boolean(note.correctionId),
+          )
+          .map((note) => ({
+            recordLabel: `SOAP note dated ${formatClinicalDate(
+              note.createdAt,
+              recordsTimeZone,
+              "Unknown date",
+            )}`,
+            reason: note.correctionReason ?? "Reason unavailable",
+            correctedByName: note.correctedByName ?? "Unknown clinician",
+            correctedAt: note.correctedAt
+              ? formatClinicalDateTime(note.correctedAt, recordsTimeZone)
+              : "Unknown time",
+            replacementLabel: note.replacementSoapNoteId
+              ? (() => {
+                  const replacement = soapNotes.find(
+                    (candidate) =>
+                      candidate.id === note.replacementSoapNoteId,
+                  );
+                  return replacement
+                    ? `SOAP note dated ${formatClinicalDate(
+                        replacement.createdAt,
+                        recordsTimeZone,
+                        "unknown date",
+                      )}, finalized by ${replacement.finalizerName ?? "Unknown clinician"}`
+                    : "Replacement SOAP retained in chart";
+                })()
+              : undefined,
+          })),
+      ],
+      prescriptions: prescriptions.map((rx) => ({
+        medication: rx.medicationName,
+        dosage: rx.dosage ?? "",
+        frequency: rx.frequency ?? "",
+        status: rx.effectiveStatus ?? "active",
+      })),
+      generatedDate: formatClinicalDate(new Date(), recordsTimeZone),
+    });
+    return {
+      doc,
+      fileName: `${patientData.name.replace(/\s+/g, "_")}_medical_records.pdf`,
+    };
+  }
+
   async function handleDownloadSummary() {
     try {
-      const [
-        problemsResult,
-        vaccinationsResult,
-        soapNotesResult,
-        prescriptionsResult,
-      ] = await Promise.all([
-        problemsQuery.refetch(),
-        vaccinationsQuery.refetch(),
-        soapNotesQuery.refetch(),
-        prescriptionsQuery.refetch(),
-      ]);
-
-      const summaryError =
-        problemsResult.error ??
-        vaccinationsResult.error ??
-        soapNotesResult.error ??
-        prescriptionsResult.error;
-      if (summaryError) {
-        throw summaryError;
-      }
-      if (
-        !problemsResult.data ||
-        !vaccinationsResult.data ||
-        !soapNotesResult.data ||
-        !prescriptionsResult.data
-      ) {
-        throw new Error(
-          "Unable to load complete medical summary data. Please retry.",
-        );
-      }
-
-      const problems = problemsResult.data;
-      const vaccinations = vaccinationsResult.data;
-      const soapNotes = soapNotesResult.data;
-      const prescriptions = prescriptionsResult.data;
-      const { generateMedicalSummaryPdf } = await import("@/lib/pdf");
-
-      generateMedicalSummaryPdf({
-        practiceName: recordsPracticeName,
-        practicePhone: recordsPracticePhone ?? undefined,
-        patientName: patientData.name,
-        species: patientData.species ?? "Unknown",
-        breed: patientData.breed ?? undefined,
-        sex: patientData.sex ?? undefined,
-        dob: patientData.dob ?? undefined,
-        color: patientData.color ?? undefined,
-        microchip: patientData.microchipNumber ?? undefined,
-        clientName: [patientData.clientFirstName, patientData.clientLastName]
-          .filter(Boolean)
-          .join(" "),
-        allergies: (patientData.allergies ?? []).map((a) => ({
-          allergen: a.allergen,
-          severity: a.severity ?? "unknown",
-          reaction: a.reaction ?? undefined,
-        })),
-        problems: problems.map((p) => ({
-          description: p.description,
-          status: p.status ?? "active",
-          onsetDate: p.onsetDate ?? undefined,
-        })),
-        vaccinations: vaccinations
-          .filter((v) => !v.correctionId)
-          .map((v) => ({
-            name: v.vaccineName,
-            date: v.administeredAt
-              ? formatClinicalDate(v.administeredAt, recordsTimeZone, "Unknown")
-              : "Unknown",
-            nextDue: v.nextDueDate
-              ? formatClinicalDate(v.nextDueDate, recordsTimeZone)
-              : undefined,
-          })),
-        recentNotes: soapNotes
-          .filter((note) => note.status === "finalized" && !note.correctionId)
-          .slice(0, 5)
-          .map((n) => ({
-            date: n.createdAt
-              ? formatClinicalDate(n.createdAt, recordsTimeZone, "Unknown")
-              : "Unknown",
-            subjective: n.subjective ?? undefined,
-            objective: n.objective ?? undefined,
-            assessment: n.assessment ?? undefined,
-            plan: n.plan ?? undefined,
-            imported: n.imported,
-            authorName: n.authorName,
-            finalizerName: n.finalizerName ?? undefined,
-            finalizedAt: n.finalizedAt
-              ? formatClinicalDateTime(n.finalizedAt, recordsTimeZone)
-              : undefined,
-            replacementForLabel: n.replacesSoapNoteId
-              ? `SOAP note dated ${formatClinicalDate(
-                  soapNotes.find((source) => source.id === n.replacesSoapNoteId)
-                    ?.createdAt,
-                  recordsTimeZone,
-                  "unknown date",
-                )}`
-              : undefined,
-            addenda: n.addenda.map((addendum) => ({
-              content: soapSectionText(addendum.content),
-              authorName: addendum.authorName,
-              createdAt: formatClinicalDateTime(
-                addendum.createdAt,
-                recordsTimeZone,
-              ),
-            })),
-          })),
-        recordCorrections: [
-          ...(patientData.allergyHistory ?? [])
-            .filter(
-              (allergy) =>
-                Boolean(allergy.correctionId) &&
-                Boolean(allergy.correctionReason) &&
-                Boolean(allergy.correctedAt),
-            )
-            .map((allergy) => ({
-              recordLabel: `Allergy “${allergy.allergen}” recorded ${formatClinicalDate(
-                allergy.notedAt,
-                recordsTimeZone,
-                "Unknown date",
-              )}`,
-              reason: allergy.correctionReason ?? "Reason unavailable",
-              correctedByName: allergy.correctedByName ?? "Unknown clinician",
-              correctedAt: allergy.correctedAt
-                ? formatClinicalDateTime(allergy.correctedAt, recordsTimeZone)
-                : "Unknown time",
-            })),
-          ...soapNotes
-            .filter(
-              (note) =>
-                note.status === "finalized" && Boolean(note.correctionId),
-            )
-            .map((note) => ({
-              recordLabel: `SOAP note dated ${formatClinicalDate(
-                note.createdAt,
-                recordsTimeZone,
-                "Unknown date",
-              )}`,
-              reason: note.correctionReason ?? "Reason unavailable",
-              correctedByName: note.correctedByName ?? "Unknown clinician",
-              correctedAt: note.correctedAt
-                ? formatClinicalDateTime(note.correctedAt, recordsTimeZone)
-                : "Unknown time",
-              replacementLabel: note.replacementSoapNoteId
-                ? (() => {
-                    const replacement = soapNotes.find(
-                      (candidate) =>
-                        candidate.id === note.replacementSoapNoteId,
-                    );
-                    return replacement
-                      ? `SOAP note dated ${formatClinicalDate(
-                          replacement.createdAt,
-                          recordsTimeZone,
-                          "unknown date",
-                        )}, finalized by ${replacement.finalizerName ?? "Unknown clinician"}`
-                      : "Replacement SOAP retained in chart";
-                  })()
-                : undefined,
-            })),
-        ],
-        prescriptions: prescriptions.map((rx) => ({
-          medication: rx.medicationName,
-          dosage: rx.dosage ?? "",
-          frequency: rx.frequency ?? "",
-          status: rx.effectiveStatus ?? "active",
-        })),
-        generatedDate: formatClinicalDate(new Date(), recordsTimeZone),
-      }).save(`${patientData.name.replace(/\s+/g, "_")}_medical_summary.pdf`);
-
-      toast.success("Medical summary downloaded");
+      const { doc, fileName } = await buildRecordsPdf();
+      doc.save(fileName);
+      toast.success("Medical records downloaded");
     } catch (err) {
       toast.error(
         err instanceof Error
           ? err.message
-          : "Failed to generate medical summary",
+          : "Failed to generate medical records",
       );
     }
   }
@@ -1131,8 +1186,14 @@ export default function PatientDetailPage() {
             )}
             <Button variant="outline" size="sm" onClick={handleDownloadSummary}>
               <FileDown className="mr-2 h-4 w-4" />
-              Download Summary
+              Download records
             </Button>
+            {canManagePatientDetail && (
+              <SendRecords
+                patientId={patient.id}
+                buildRecordsPdf={buildRecordsPdf}
+              />
+            )}
             {canManagePatientDetail && (
               <Button
                 variant="outline"

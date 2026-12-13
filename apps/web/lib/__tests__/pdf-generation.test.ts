@@ -92,6 +92,68 @@ describe("medical summary header", () => {
   });
 });
 
+describe("full medical records PDF", () => {
+  const note = (index: number) => ({
+    date: `Visit ${index}`,
+    subjective: `marker-note-${index}`,
+    authorName: "Dr. Rivera",
+    finalizerName: "Dr. Rivera",
+  });
+  const base = {
+    practiceName: "OpenVPM Test Clinic",
+    patientName: "Biscuit",
+    species: "Canine",
+    clientName: "Jordan Avery",
+    allergies: [],
+    problems: [],
+    vaccinations: [],
+    recentNotes: Array.from({ length: 8 }, (_, index) => note(index + 1)),
+    prescriptions: [],
+    generatedDate: "12/13/2026",
+  };
+  // jsPDF writes text uncompressed, so the PDF bytes show what was printed.
+  const text = (doc: ReturnType<typeof generateMedicalSummaryPdf>) =>
+    doc.output();
+
+  it("keeps the summary to the five newest notes by default", () => {
+    const output = text(generateMedicalSummaryPdf(base));
+    expect(output).toContain("marker-note-5");
+    expect(output).not.toContain("marker-note-6");
+    expect(output).toContain("MEDICAL RECORD SUMMARY");
+  });
+
+  it("prints every note, vitals, and the chart's other files", () => {
+    const output = text(
+      generateMedicalSummaryPdf({
+        ...base,
+        documentTitle: "MEDICAL RECORDS",
+        maxNotes: null,
+        vitals: [
+          {
+            date: "Dec 1, 2026",
+            temperature: "101.5 F",
+            heartRate: "96",
+            respiratoryRate: "20",
+            weight: "42.2 lb",
+            bodyCondition: "5 / 9",
+            pain: "1",
+            notes: "marker-vitals-note",
+          },
+        ],
+        chartFiles: [
+          { name: "chest-xray.pdf", kind: "Document", date: "Nov 2, 2026" },
+        ],
+      }),
+    );
+    expect(output).toContain("MEDICAL RECORDS");
+    expect(output).toContain("marker-note-8");
+    expect(output).toContain("Visit Notes");
+    expect(output).toContain("101.5 F");
+    expect(output).toContain("marker-vitals-note");
+    expect(output).toContain("Document: chest-xray.pdf");
+  });
+});
+
 describe("pdf generation date labels", () => {
   const source = readFileSync("lib/pdf.ts", "utf8");
 
