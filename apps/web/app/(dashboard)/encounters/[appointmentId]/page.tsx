@@ -1,5 +1,6 @@
 "use client";
 
+import { doctorDisplayName } from "@/lib/staff/doctor-name";
 import { ReconciliationReasonActions } from "@/components/records/reconciliation-reason-actions";
 
 import { isValidSettingsTaxRate } from "@/lib/settings-policy";
@@ -61,6 +62,7 @@ import {
   addWeeksToDateInput,
   DEFAULT_NO_HOME_CARE_REASON,
   homeCareWithNextVisit,
+  nextVisitFromHomeCare,
   weeksFromNextVisit,
 } from "@/lib/ai/home-care-draft-text";
 import {
@@ -141,11 +143,7 @@ type ClinicalDraftFields = {
 };
 
 function providerDisplayName(name: string | null): string {
-  const normalized = name?.trim();
-  if (!normalized) return "Unassigned provider";
-  return /^(dr\.?|doctor)\s/i.test(normalized)
-    ? normalized
-    : `Dr. ${normalized}`;
+  return doctorDisplayName(name) || "Unassigned provider";
 }
 
 function chargeItemsFingerprint(items: ChargeItem[]): string {
@@ -538,6 +536,9 @@ export default function EncounterWorkspacePage() {
   const taxConfigQuery = trpc.billing.getTaxConfig.useQuery(undefined, {
     staleTime: 5 * 60 * 1000,
   });
+  // With one location, its name ("Main Location") only repeats the practice.
+  const locationsQuery = trpc.appointments.listLocations.useQuery();
+  const showLocationName = (locationsQuery.data?.length ?? 0) > 1;
   const invoicesQuery = trpc.billing.listInvoices.useQuery(
     { appointmentId, limit: 25, offset: 0 },
     { enabled: Boolean(appointmentId) },
@@ -685,10 +686,14 @@ export default function EncounterWorkspacePage() {
                 <UserRound className="h-4 w-4" />
                 {providerDisplayName(appointment.doctorName)}
               </span>
-              {appointment.locationName || appointment.roomName ? (
+              {(showLocationName && appointment.locationName) ||
+              appointment.roomName ? (
                 <span className="inline-flex items-center gap-1.5">
                   <MapPin className="h-4 w-4" />
-                  {[appointment.locationName, appointment.roomName]
+                  {[
+                    showLocationName ? appointment.locationName : null,
+                    appointment.roomName,
+                  ]
                     .filter(Boolean)
                     .join(" · ")}
                 </span>
@@ -2430,7 +2435,10 @@ function VisitCloseout({
               aiDraftPending={draftHomeCareMutation.isPending}
               aiDraftState={aiDraftState}
               onUndoAiDraft={undoAiOwnerHandoffDraft}
-              suggestedRecheckWeeks={suggestedRecheckWeeks}
+              suggestedRecheckWeeks={
+                suggestedRecheckWeeks ??
+                weeksFromNextVisit(nextVisitFromHomeCare(dischargeInstructions))
+              }
               activeRecheckWeeks={activeRecheckWeeks}
               onRecheckIn={chooseRecheckIn}
               linkedSoapCount={data.linkedSoapCount}

@@ -7,7 +7,7 @@ import {
   parseHomeCareDraft,
   type HomeCareDraftContext,
 } from "../home-care-draft";
-import { homeCareWithoutNextVisit } from "../home-care-draft-text";
+import { homeCareWithoutNextVisit, nextVisitFromHomeCare } from "../home-care-draft-text";
 import { CLOSEOUT_INSTRUCTIONS_MAX_LENGTH } from "@/lib/encounters/closeout-policy";
 
 const CONTEXT: HomeCareDraftContext = {
@@ -183,5 +183,14 @@ describe("homeCareWithoutNextVisit", () => {
         homeCareWithNextVisit({ homeCare: "- Rest", nextVisit: "Book in 2 weeks." }),
       ),
     ).toBe("- Rest");
+  });
+});
+
+describe("nextVisitFromHomeCare", () => {
+  it("reads the closing next-visit line, so the suggestion survives a reload", () => {
+    const text = homeCareWithNextVisit({ homeCare: "- Rest", nextVisit: "Recheck in 2 weeks." });
+    expect(nextVisitFromHomeCare(text)).toBe("Recheck in 2 weeks.");
+    expect(nextVisitFromHomeCare("- Rest")).toBeNull();
+    expect(nextVisitFromHomeCare(null)).toBeNull();
   });
 });

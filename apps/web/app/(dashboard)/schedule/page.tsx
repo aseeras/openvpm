@@ -1,5 +1,6 @@
 "use client";
 
+import { doctorDisplayName } from "@/lib/staff/doctor-name";
 import { Suspense, useState, useRef, useEffect, useId, useMemo } from "react";
 import { useSession } from "next-auth/react";
 import { useSearchParams } from "next/navigation";
@@ -704,7 +705,7 @@ function PhoneAgenda({
                   .filter(Boolean)
                   .join(" ");
                 const careTeam = appointment.doctorName
-                  ? `Dr. ${appointment.doctorName}`
+                  ? doctorDisplayName(appointment.doctorName)
                   : "Team";
                 const place = [
                   appointment.locationName,
@@ -1370,7 +1371,7 @@ function AppointmentDetailPopover({
             {appointment.doctorName && (
               <div className="flex items-center gap-2 text-muted-foreground">
                 <User className="h-3.5 w-3.5" />
-                <span>Dr. {appointment.doctorName}</span>
+                <span>{doctorDisplayName(appointment.doctorName)}</span>
               </div>
             )}
             {appointment.locationName && (
@@ -1520,7 +1521,7 @@ function AppointmentDetailPopover({
                   <option value="">Unassigned</option>
                   {eligibleRescheduleDoctors.map((doctor) => (
                     <option key={doctor.id} value={doctor.id}>
-                      Dr. {doctor.name}
+                      {doctorDisplayName(doctor.name)}
                     </option>
                   ))}
                 </select>
@@ -2303,7 +2304,7 @@ function BookingForm({
               </option>
               {eligibleDoctors?.map((doc) => (
                 <option key={doc.id} value={doc.id}>
-                  Dr. {doc.name}
+                  {doctorDisplayName(doc.name)}
                 </option>
               ))}
             </select>
@@ -2920,7 +2921,7 @@ function SchedulePageContent() {
               <option value="all">All Doctors</option>
               {doctors?.map((doc) => (
                 <option key={doc.id} value={doc.id}>
-                  Dr. {doc.name}
+                  {doctorDisplayName(doc.name)}
                 </option>
               ))}
             </select>

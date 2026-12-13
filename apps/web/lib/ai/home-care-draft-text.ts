@@ -32,6 +32,12 @@ export function homeCareWithoutNextVisit(text: string): string {
   return text.replace(/(?:^|\n\s*\n)Next visit:[^\n]*\s*$/, "").trim();
 }
 
+/** The closing "Next visit: ..." text of the home-care box, if any. */
+export function nextVisitFromHomeCare(text: string | null | undefined): string | null {
+  const match = text?.match(/(?:^|\n\s*\n)Next visit:([^\n]*)\s*$/);
+  return match ? match[1].trim() || null : null;
+}
+
 /** The usual reason when a clinician ticks "No home care needed". */
 export const DEFAULT_NO_HOME_CARE_REASON =
   "No special home care needed after this visit.";
