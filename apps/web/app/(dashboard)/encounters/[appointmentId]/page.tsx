@@ -967,6 +967,9 @@ export default function EncounterWorkspacePage() {
               role={role}
               closeoutQuery={closeoutQuery}
               invoicesQuery={invoicesQuery}
+              prescribesMedications={
+                ambulatoryProfile?.prescribesMedications !== false
+              }
             />
           ) : null}
 
