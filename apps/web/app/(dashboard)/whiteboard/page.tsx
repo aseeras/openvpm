@@ -1,5 +1,6 @@
 "use client";
 
+import { doctorDisplayName } from "@/lib/staff/doctor-name";
 import { useState, useEffect, useId, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -274,7 +275,7 @@ function WhiteboardCard({
         {appointment.doctorName && (
           <span className="inline-flex items-center gap-1">
             <User className="h-3 w-3" />
-            Dr. {appointment.doctorName}
+            {doctorDisplayName(appointment.doctorName)}
           </span>
         )}
         {(appointment.locationName || appointment.roomName) && (
@@ -488,7 +489,7 @@ function AppointmentDetailModal({
             {appointment.doctorName && (
               <div className="flex items-center gap-2 text-muted-foreground">
                 <User className="h-3.5 w-3.5" />
-                <span>Dr. {appointment.doctorName}</span>
+                <span>{doctorDisplayName(appointment.doctorName)}</span>
               </div>
             )}
             {appointment.typeName && (

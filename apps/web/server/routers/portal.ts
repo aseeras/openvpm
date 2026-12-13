@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ambulatoryWorkspaceSettings } from "@/lib/ambulatory-workspace";
 import { eq, and, isNull, desc, sql, ne } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { createRouter, portalProcedure, publicProcedure } from "../trpc";
@@ -322,6 +323,9 @@ async function practicePortalProfile(db: any, practiceId: string) {
     phone: practice.phone ?? null,
     email: practice.email ?? null,
     timezone: practice.timezone ?? null,
+    // Practices that never prescribe hide refill shortcuts in the portal.
+    prescribesMedications: ambulatoryWorkspaceSettings(practice.settings)
+      .prescribesMedications,
   };
 }
 

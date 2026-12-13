@@ -1,3 +1,5 @@
+import { doctorDisplayName } from "@/lib/staff/doctor-name";
+
 /**
  * Pure RFC 5545 (iCalendar) generation for the practice schedule feed.
  *
@@ -131,7 +133,7 @@ export function buildPracticeCalendarIcs(input: CalendarFeedInput): string {
       lines.push(`LAST-MODIFIED:${formatIcsUtc(appt.updatedAt)}`);
     }
     if (appt.doctorName) {
-      lines.push(`DESCRIPTION:${escapeIcsText(`With Dr. ${appt.doctorName}`)}`);
+      lines.push(`DESCRIPTION:${escapeIcsText(`With ${doctorDisplayName(appt.doctorName)}`)}`);
     }
     lines.push("END:VEVENT");
   }

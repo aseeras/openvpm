@@ -152,7 +152,9 @@ export default function PortalHomePage() {
             ? nextVisit
               ? "Video rechecks open up after the veterinarian has seen your pet at your upcoming house call."
               : "Video rechecks open up once the veterinarian has seen your pet at home. Book a house call to get started."
-            : `Quick rechecks, medication questions and acupuncture follow-ups from your couch. For established ${data.practice.name} patients.`}
+            : data.practice.prescribesMedications === false
+              ? `Quick rechecks, care questions and acupuncture follow-ups from your couch. For established ${data.practice.name} patients.`
+              : `Quick rechecks, medication questions and acupuncture follow-ups from your couch. For established ${data.practice.name} patients.`}
         </p>
         <Link
           href={needsFirstVisit ? (nextVisit ? "/portal/appointments" : "/portal/book") : "/portal/video"}
@@ -175,11 +177,16 @@ export default function PortalHomePage() {
       </section>
 
       {/* Quick actions */}
-      <section className="grid grid-cols-4 gap-2.5" aria-label="Quick actions">
+      <section
+        className={`grid gap-2.5 ${data.practice.prescribesMedications === false ? "grid-cols-3" : "grid-cols-4"}`}
+        aria-label="Quick actions"
+      >
         {[
           { href: "/portal/book", label: "House call", icon: HomeIcon, tint: ZP.sunSoft },
           { href: "/portal/messages", label: "Message", icon: MessageSquare, tint: ZP.chip },
-          { href: "/portal/messages?topic=refill", label: "Refills", icon: Pill, tint: ZP.chip },
+          ...(data.practice.prescribesMedications === false
+            ? []
+            : [{ href: "/portal/messages?topic=refill", label: "Refills", icon: Pill, tint: ZP.chip }]),
           { href: "/portal/pets", label: "Records", icon: FileText, tint: ZP.chip },
         ].map((action) => (
           <Link

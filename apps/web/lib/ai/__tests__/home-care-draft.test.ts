@@ -7,6 +7,7 @@ import {
   parseHomeCareDraft,
   type HomeCareDraftContext,
 } from "../home-care-draft";
+import { homeCareWithoutNextVisit, nextVisitFromHomeCare } from "../home-care-draft-text";
 import { CLOSEOUT_INSTRUCTIONS_MAX_LENGTH } from "@/lib/encounters/closeout-policy";
 
 const CONTEXT: HomeCareDraftContext = {
@@ -157,5 +158,39 @@ describe("weeksFromNextVisit", () => {
   it("adds weeks to a calendar date", async () => {
     const { addWeeksToDateInput } = await import("../home-care-draft-text");
     expect(addWeeksToDateInput("2026-12-28", 2)).toBe("2027-01-11");
+  });
+});
+
+describe("homeCareWithoutNextVisit", () => {
+  it("drops a closing next-visit paragraph", () => {
+    expect(
+      homeCareWithoutNextVisit("- Rest\n- Short walks\n\nNext visit: Book in 2 weeks."),
+    ).toBe("- Rest\n- Short walks");
+  });
+
+  it("keeps text without a closing next-visit paragraph", () => {
+    expect(homeCareWithoutNextVisit("- Rest\n\nCall if worse.")).toBe(
+      "- Rest\n\nCall if worse.",
+    );
+    expect(
+      homeCareWithoutNextVisit("Next visit: in 2 weeks.\n\n- Rest"),
+    ).toBe("Next visit: in 2 weeks.\n\n- Rest");
+  });
+
+  it("round-trips with homeCareWithNextVisit", () => {
+    expect(
+      homeCareWithoutNextVisit(
+        homeCareWithNextVisit({ homeCare: "- Rest", nextVisit: "Book in 2 weeks." }),
+      ),
+    ).toBe("- Rest");
+  });
+});
+
+describe("nextVisitFromHomeCare", () => {
+  it("reads the closing next-visit line, so the suggestion survives a reload", () => {
+    const text = homeCareWithNextVisit({ homeCare: "- Rest", nextVisit: "Recheck in 2 weeks." });
+    expect(nextVisitFromHomeCare(text)).toBe("Recheck in 2 weeks.");
+    expect(nextVisitFromHomeCare("- Rest")).toBeNull();
+    expect(nextVisitFromHomeCare(null)).toBeNull();
   });
 });
