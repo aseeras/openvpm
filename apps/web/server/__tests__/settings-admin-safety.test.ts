@@ -147,6 +147,7 @@ describe("settings admin stale target safety", () => {
       measurementSystem: "us_customary" as const,
       bodyConditionScale: 5 as const,
       compactCloseout: true,
+      prescribesMedications: false,
     };
     const { db, updateSet } = createDb({
       updatedRows: [{ settings: { ambulatoryWorkspace } }],

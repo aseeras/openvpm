@@ -404,6 +404,78 @@ export async function sendCheckInFormEmail(data: {
 }
 
 // ---------------------------------------------------------------------------
+// Visit summary (owner take-home sheet)
+// ---------------------------------------------------------------------------
+
+function emailParagraphs(text: string): string {
+  return escapeEmailHtml(text.trim()).replace(/\r?\n/g, "<br/>");
+}
+
+export async function sendVisitSummaryEmail(data: {
+  to: string;
+  clientName: string;
+  patientName: string;
+  visitDate: string;
+  practiceName: string;
+  practicePhone?: string;
+  veterinarianName?: string | null;
+  summary?: string | null;
+  homeCare?: string | null;
+  noHomeCareReason?: string | null;
+  warningSigns?: string | null;
+  followUpDueDate?: string | null;
+  portalUrl: string;
+  idempotencyKey?: string;
+}): Promise<{ success: boolean; id?: string; error?: string }> {
+  const pet = escapeEmailHtml(data.patientName);
+  const heading = (label: string) =>
+    `<p style="margin:20px 0 6px;color:#0f172a;font-size:16px;font-weight:600;">${label}</p>`;
+  const para = (text: string) =>
+    `<p style="margin:0 0 8px;color:#111827;font-size:15px;line-height:1.6;">${emailParagraphs(text)}</p>`;
+  const sections = [
+    data.summary?.trim() ? heading("About today's visit") + para(data.summary) : "",
+    data.homeCare?.trim()
+      ? heading(`Caring for ${pet} at home`) + para(data.homeCare)
+      : data.noHomeCareReason?.trim()
+        ? heading("Home care") + para(data.noHomeCareReason)
+        : "",
+    data.warningSigns?.trim()
+      ? heading("When to call us") + para(data.warningSigns)
+      : "",
+    data.followUpDueDate
+      ? heading("Next visit") +
+        para(`We'd like to see ${data.patientName} again around ${data.followUpDueDate}. Call us to book a time that works for you.`)
+      : "",
+  ].join("");
+  const body = `
+    <p style="margin:0 0 16px;color:#111827;font-size:15px;line-height:1.6;">Hi ${escapeEmailHtml(data.clientName)},</p>
+    <p style="margin:0 0 8px;color:#111827;font-size:15px;line-height:1.6;">Thank you for having us care for <strong>${pet}</strong> on ${escapeEmailHtml(data.visitDate)}${data.veterinarianName ? ` with ${escapeEmailHtml(data.veterinarianName)}` : ""}. Here is your take-home summary.</p>
+    ${sections}
+    <p style="margin:24px 0 8px;color:#111827;font-size:15px;line-height:1.6;">You can also find this summary any time in your client portal.</p>
+    ${ctaButton("Open your client portal", escapeEmailHtml(data.portalUrl))}
+    <p style="margin:0;color:#6b7280;font-size:13px;line-height:1.6;">If ${pet} seems in distress, call us right away${data.practicePhone ? ` at <strong>${escapeEmailHtml(data.practicePhone)}</strong>` : ""}, or go to an emergency hospital after hours.</p>
+  `;
+  const practice = escapeEmailHtml(data.practiceName);
+  const html = emailLayout(
+    practice,
+    body,
+    practiceFooter({
+      practiceName: practice,
+      practicePhone: data.practicePhone
+        ? escapeEmailHtml(data.practicePhone)
+        : undefined,
+    }),
+  );
+  const result = await sendEmail({
+    to: data.to,
+    subject: `${data.patientName}'s visit summary from ${data.practiceName}`,
+    html,
+    ...(data.idempotencyKey ? { idempotencyKey: data.idempotencyKey } : {}),
+  });
+  return { success: result.success, id: result.id, error: result.error };
+}
+
+// ---------------------------------------------------------------------------
 // Vaccination reminder
 // ---------------------------------------------------------------------------
 

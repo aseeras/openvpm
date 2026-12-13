@@ -3,6 +3,12 @@ import { readFileSync } from "node:fs";
 
 const mocks = vi.hoisted(() => ({
   recordAuditLog: vi.fn(async () => undefined),
+  sendVisitSummaryEmail: vi.fn(async () => ({ success: true, id: "msg_1" })),
+}));
+
+vi.mock("@/lib/email", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/email")>()),
+  sendVisitSummaryEmail: mocks.sendVisitSummaryEmail,
 }));
 
 vi.mock("@/lib/audit", () => ({
@@ -1403,5 +1409,108 @@ describe("encounter closeout safety", () => {
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(updateSet).not.toHaveBeenCalled();
     expect(insertValues).not.toHaveBeenCalled();
+  });
+
+  it("records an emailed handoff only after the summary email went out", async () => {
+    const { db, updateSet } = createDb({
+      selectResults: [
+        [openAppointment],
+        [{ id: PATIENT_ID }],
+        [clinicalFinalized],
+        [],
+      ],
+    });
+    await expect(
+      callerWithDb(db).completeVisit({
+        appointmentId: APPOINTMENT_ID,
+        expectedRevision: 2,
+        chargeDisposition: "no_charge",
+        noChargeReason: "Complimentary recheck",
+        handoffMethod: "sent",
+      }),
+    ).rejects.toMatchObject({
+      code: "PRECONDITION_FAILED",
+      message: expect.stringContaining("Send the visit summary"),
+    });
+    expect(updateSet).not.toHaveBeenCalled();
+  });
+
+  it("emails the signed visit summary once and logs it", async () => {
+    mocks.sendVisitSummaryEmail.mockClear();
+    const summaryRow = {
+      closeoutId: CLOSEOUT_ID,
+      status: "clinical_finalized",
+      clinicalFinalizedAt: new Date("2026-08-08T17:00:00.000Z"),
+      veterinarianName: "Dr. Clinic",
+      diagnosisSummary: "Acupuncture for hip comfort.",
+      dischargeInstructions: "- Keep tomorrow calm",
+      noInstructionsReason: null,
+      warningSigns: "- Call if she stops eating",
+      followUpDisposition: "needed",
+      followUpDueDate: "2026-08-22",
+      startTime: new Date("2026-08-08T16:00:00.000Z"),
+      clientId: CLIENT_ID,
+      clientFirstName: "Taylor",
+      clientEmail: "Owner@Example.com",
+      patientName: "Maple",
+      practiceName: "Field Vet",
+      practicePhone: "555-0100",
+      practiceTimezone: "America/New_York",
+    };
+    const { db, updateSet, insertValues } = createDb({
+      selectResults: [[summaryRow], [], [{ id: "comm_1", status: "pending" }]],
+    });
+    (insertValues as any).mockImplementation((values: unknown) => ({
+      values,
+      onConflictDoNothing: vi.fn(async () => undefined),
+    }));
+    await expect(
+      callerWithDb(db, "front_desk").emailVisitSummary({
+        appointmentId: APPOINTMENT_ID,
+      }),
+    ).resolves.toEqual({ sentTo: "owner@example.com", alreadySent: false });
+    expect(mocks.sendVisitSummaryEmail).toHaveBeenCalledTimes(1);
+    expect(mocks.sendVisitSummaryEmail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: "owner@example.com",
+        homeCare: "- Keep tomorrow calm",
+        followUpDueDate: "August 22, 2026",
+        idempotencyKey: `visit-summary:${CLOSEOUT_ID}:${summaryRow.clinicalFinalizedAt.getTime()}`,
+      }),
+    );
+    expect(updateSet).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "sent", providerMessageId: "msg_1" }),
+    );
+
+    mocks.sendVisitSummaryEmail.mockClear();
+    const again = createDb({
+      selectResults: [[summaryRow], [], [{ id: "comm_1", status: "sent" }]],
+    });
+    (again.insertValues as any).mockImplementation((values: unknown) => ({
+      values,
+      onConflictDoNothing: vi.fn(async () => undefined),
+    }));
+    await expect(
+      callerWithDb(again.db).emailVisitSummary({ appointmentId: APPOINTMENT_ID }),
+    ).resolves.toEqual({ sentTo: "owner@example.com", alreadySent: true });
+    expect(mocks.sendVisitSummaryEmail).not.toHaveBeenCalled();
+  });
+
+  it("will not email a summary before the handoff is signed", async () => {
+    const { db } = createDb({
+      selectResults: [
+        [
+          {
+            closeoutId: CLOSEOUT_ID,
+            status: "draft",
+            clinicalFinalizedAt: null,
+            clientEmail: "owner@example.com",
+          },
+        ],
+      ],
+    });
+    await expect(
+      callerWithDb(db).emailVisitSummary({ appointmentId: APPOINTMENT_ID }),
+    ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
   });
 });

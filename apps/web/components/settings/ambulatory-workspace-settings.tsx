@@ -120,6 +120,25 @@ export function AmbulatoryWorkspaceSettingsCard({
           />
           <span className="text-sm font-medium">Compact closeout</span>
         </label>
+
+        <label className="flex cursor-pointer items-center gap-3 rounded-md border border-border px-3 py-2">
+          <Checkbox
+            checked={current.prescribesMedications}
+            disabled={update.isPending}
+            onChange={(event) =>
+              setDraft({
+                ...current,
+                prescribesMedications: event.currentTarget.checked,
+              })
+            }
+          />
+          <span className="text-sm font-medium">
+            This practice prescribes medications
+            <span className="block text-xs font-normal text-muted-foreground">
+              Turn off to skip the prescription question at closeout.
+            </span>
+          </span>
+        </label>
       </div>
 
       <div className="flex justify-end">

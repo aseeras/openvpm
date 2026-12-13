@@ -170,6 +170,7 @@ describe("records target safety", () => {
         measurementSystem: "metric",
         bodyConditionScale: 9,
         compactCloseout: true,
+        prescribesMedications: true,
       },
     });
 

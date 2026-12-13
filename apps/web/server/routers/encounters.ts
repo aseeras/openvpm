@@ -39,7 +39,19 @@ import {
   visitCloseouts,
   visitWorkItems,
   users,
+  communications,
+  emailSuppressions,
 } from "@openpims/db";
+import { sendVisitSummaryEmail } from "@/lib/email";
+import {
+  emailSuppressionSendBlockMessage,
+  normalizeEmailSuppressionAddress,
+} from "@/lib/email-suppression";
+import { appBaseUrl } from "@/lib/app-url";
+import {
+  formatFollowUpDate,
+  visitSummaryDedupeKey,
+} from "@/lib/encounters/visit-summary";
 import {
   CLOSEOUT_DIAGNOSIS_MAX_LENGTH,
   CLOSEOUT_FOLLOW_UP_NOTES_MAX_LENGTH,
@@ -191,7 +203,7 @@ const completeVisitInput = z
     chargeDisposition: z.enum(["paid", "accounts_receivable", "no_charge"]),
     noChargeReason: optionalText("No-charge reason", CLOSEOUT_REASON_MAX_LENGTH),
     invoiceDueDate: clinicalDateInput("Invoice due date").nullish(),
-    handoffMethod: z.enum(["print", "verbal", "declined"]),
+    handoffMethod: z.enum(["print", "verbal", "declined", "sent"]),
   })
   .superRefine((input, ctx) => {
     if (input.chargeDisposition === "no_charge" && !input.noChargeReason) {
@@ -674,6 +686,7 @@ export const encountersRouter = createRouter({
           id: appointments.id,
           patientId: appointments.patientId,
           clientId: appointments.clientId,
+          clientEmail: clients.email,
           practiceName: practices.name,
           practicePhone: practices.phone,
           practiceTimezone: practices.timezone,
@@ -685,6 +698,14 @@ export const encountersRouter = createRouter({
             eq(appointments.practiceId, practices.id),
             eq(practices.id, ctx.practiceId),
             isNull(practices.deletedAt)
+          )
+        )
+        .leftJoin(
+          clients,
+          and(
+            eq(clients.id, appointments.clientId),
+            eq(clients.practiceId, ctx.practiceId),
+            isNull(clients.deletedAt)
           )
         )
         .where(
@@ -903,6 +924,10 @@ export const encountersRouter = createRouter({
           phone: appointment.practicePhone,
           timezone: appointment.practiceTimezone,
         },
+        // Whether the signed summary can be emailed (no address is exposed).
+        ownerHasEmail: Boolean(
+          normalizeEmailSuppressionAddress(appointment.clientEmail),
+        ),
         linkedSoapCount: linkedSoapRows.length,
         soapDraft: soapDraftRows[0] ?? null,
         // A legacy or independently authored current SOAP satisfies the
@@ -2271,6 +2296,208 @@ export const encountersRouter = createRouter({
       })
     ),
 
+  /**
+   * Email the signed owner handoff (summary, home care, warning signs, next
+   * visit) to the client, with a link to the client portal where it is also
+   * shown. Safe to retry: one signed handoff is sent at most once.
+   */
+  emailVisitSummary: protectedProcedure
+    .use(requireRole("admin", "veterinarian", "technician", "front_desk"))
+    .input(z.object({ appointmentId: z.string().guid() }))
+    .mutation(async ({ ctx, input }) => {
+      const [row] = await ctx.db
+        .select({
+          closeoutId: visitCloseouts.id,
+          status: visitCloseouts.status,
+          clinicalFinalizedAt: visitCloseouts.clinicalFinalizedAt,
+          veterinarianName: visitCloseouts.clinicalFinalizerName,
+          diagnosisSummary: visitCloseouts.diagnosisSummary,
+          dischargeInstructions: visitCloseouts.dischargeInstructions,
+          noInstructionsReason: visitCloseouts.noInstructionsReason,
+          warningSigns: visitCloseouts.warningSigns,
+          followUpDisposition: visitCloseouts.followUpDisposition,
+          followUpDueDate: visitCloseouts.followUpDueDate,
+          startTime: appointments.startTime,
+          clientId: clients.id,
+          clientFirstName: clients.firstName,
+          clientEmail: clients.email,
+          patientName: patients.name,
+          practiceName: practices.name,
+          practicePhone: practices.phone,
+          practiceTimezone: practices.timezone,
+        })
+        .from(visitCloseouts)
+        .innerJoin(
+          appointments,
+          and(
+            eq(appointments.id, visitCloseouts.appointmentId),
+            eq(appointments.practiceId, ctx.practiceId),
+            isNull(appointments.deletedAt),
+          ),
+        )
+        .innerJoin(
+          clients,
+          and(
+            eq(clients.id, appointments.clientId),
+            eq(clients.practiceId, ctx.practiceId),
+            isNull(clients.deletedAt),
+          ),
+        )
+        .innerJoin(
+          patients,
+          and(
+            eq(patients.id, appointments.patientId),
+            eq(patients.practiceId, ctx.practiceId),
+            isNull(patients.deletedAt),
+          ),
+        )
+        .innerJoin(
+          practices,
+          and(
+            eq(practices.id, ctx.practiceId),
+            isNull(practices.deletedAt),
+          ),
+        )
+        .where(
+          and(
+            eq(visitCloseouts.appointmentId, input.appointmentId),
+            eq(visitCloseouts.practiceId, ctx.practiceId),
+            isNull(visitCloseouts.deletedAt),
+          ),
+        )
+        .limit(1);
+      if (!row) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Visit not found" });
+      }
+      if (
+        !["clinical_finalized", "completed"].includes(row.status) ||
+        !row.clinicalFinalizedAt
+      ) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: "Sign the owner handoff before sending the summary.",
+        });
+      }
+      const to = normalizeEmailSuppressionAddress(row.clientEmail);
+      if (!to) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message:
+            "This client has no email address. Print the summary or review it with them instead.",
+        });
+      }
+      const [suppressed] = await ctx.db
+        .select({ reason: emailSuppressions.reason })
+        .from(emailSuppressions)
+        .where(
+          and(
+            eq(emailSuppressions.practiceId, ctx.practiceId),
+            eq(emailSuppressions.email, to),
+            isNull(emailSuppressions.deletedAt),
+          ),
+        )
+        .limit(1);
+      if (suppressed) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: emailSuppressionSendBlockMessage(suppressed.reason),
+        });
+      }
+
+      const dedupeKey = visitSummaryDedupeKey(
+        row.closeoutId,
+        row.clinicalFinalizedAt,
+      );
+      const subject = `Visit summary for ${row.patientName}`;
+      await ctx.db
+        .insert(communications)
+        .values({
+          practiceId: ctx.practiceId,
+          clientId: row.clientId,
+          channel: "email",
+          direction: "outbound",
+          subject,
+          content: `Emailed ${row.patientName}'s signed visit summary (home care, warning signs, and next visit).`,
+          status: "pending",
+          dedupeKey,
+        })
+        .onConflictDoNothing();
+      const visitDate = row.startTime.toLocaleDateString("en-US", {
+        weekday: "long",
+        month: "long",
+        day: "numeric",
+        timeZone: row.practiceTimezone?.trim() || undefined,
+      });
+      // The row lock serializes retries and double taps for this handoff: a
+      // second request waits, then sees "sent" and never emails twice.
+      return ctx.db.transaction(async (tx) => {
+        const [attempt] = await tx
+          .select({ id: communications.id, status: communications.status })
+          .from(communications)
+          .where(
+            and(
+              eq(communications.practiceId, ctx.practiceId),
+              eq(communications.dedupeKey, dedupeKey),
+            ),
+          )
+          .limit(1)
+          .for("update");
+        if (!attempt) {
+          throw new TRPCError({
+            code: "CONFLICT",
+            message: "Could not record the summary email. Try again.",
+          });
+        }
+        if (["sent", "delivered", "read"].includes(attempt.status)) {
+          return { sentTo: to, alreadySent: true };
+        }
+
+        const result = await sendVisitSummaryEmail({
+          to,
+          clientName: row.clientFirstName,
+          patientName: row.patientName,
+          visitDate,
+          practiceName: row.practiceName,
+          practicePhone: row.practicePhone ?? undefined,
+          veterinarianName: row.veterinarianName,
+          summary: row.diagnosisSummary,
+          homeCare: row.dischargeInstructions,
+          noHomeCareReason: row.noInstructionsReason,
+          warningSigns: row.warningSigns,
+          followUpDueDate:
+            row.followUpDisposition === "needed" && row.followUpDueDate
+              ? formatFollowUpDate(row.followUpDueDate)
+              : null,
+          portalUrl: `${appBaseUrl()}/portal`,
+          idempotencyKey: dedupeKey,
+        }).catch(() => ({ success: false as const, id: undefined }));
+
+        await tx
+          .update(communications)
+          .set({
+            status: result.success ? "sent" : "failed",
+            providerMessageId: result.id ?? null,
+            updatedAt: new Date(),
+          })
+          .where(eq(communications.id, attempt.id));
+
+        if (!result.success) {
+          // Commit the "failed" status so the next tap retries cleanly.
+          return { sentTo: to, alreadySent: false, failed: true as const };
+        }
+        return { sentTo: to, alreadySent: false };
+      }).then((outcome) => {
+        if ("failed" in outcome) {
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message:
+              "The summary email could not be sent. Try again, or print it for the owner.",
+          });
+        }
+        return outcome;
+      });
+    }),
+
   completeVisit: protectedProcedure
     .use(requireRole("admin", "veterinarian", "technician", "front_desk"))
     .input(completeVisitInput)
@@ -2312,6 +2539,36 @@ export const encountersRouter = createRouter({
             message:
               "Finish the attributed clinical amendment before completing the visit.",
           });
+        }
+        if (input.handoffMethod === "sent") {
+          // "Sent to owner" is only recorded once the summary email for this
+          // signed handoff actually went out.
+          const [sentSummary] = closeout.clinicalFinalizedAt
+            ? await tx
+                .select({ id: communications.id })
+                .from(communications)
+                .where(
+                  and(
+                    eq(communications.practiceId, ctx.practiceId),
+                    eq(
+                      communications.dedupeKey,
+                      visitSummaryDedupeKey(
+                        closeout.id,
+                        closeout.clinicalFinalizedAt,
+                      ),
+                    ),
+                    eq(communications.status, "sent"),
+                  ),
+                )
+                .limit(1)
+            : [];
+          if (!sentSummary) {
+            throw new TRPCError({
+              code: "PRECONDITION_FAILED",
+              message:
+                "Send the visit summary to the owner first, or choose another handoff.",
+            });
+          }
         }
         if (closeout.revision !== input.expectedRevision) {
           throw new TRPCError({

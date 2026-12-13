@@ -15,6 +15,7 @@ describe("ambulatory workspace settings", () => {
       measurementSystem: "metric",
       bodyConditionScale: 9,
       compactCloseout: true,
+      prescribesMedications: true,
     });
   });
 
@@ -33,7 +34,21 @@ describe("ambulatory workspace settings", () => {
       measurementSystem: "us_customary",
       bodyConditionScale: 5,
       compactCloseout: true,
+      prescribesMedications: true,
     });
+  });
+
+  it("lets a practice turn off the prescription question", () => {
+    expect(
+      ambulatoryWorkspaceSettings({
+        ambulatoryWorkspace: { enabled: true, prescribesMedications: false },
+      }).prescribesMedications,
+    ).toBe(false);
+    expect(
+      ambulatoryWorkspaceSettings({
+        ambulatoryWorkspace: { enabled: true, prescribesMedications: "no" },
+      }).prescribesMedications,
+    ).toBe(true);
   });
 
   it("fails closed for malformed settings", () => {
@@ -51,6 +66,7 @@ describe("ambulatory workspace settings", () => {
       measurementSystem: "metric",
       bodyConditionScale: 9,
       compactCloseout: true,
+      prescribesMedications: true,
     });
   });
 });
