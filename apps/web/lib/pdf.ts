@@ -461,6 +461,23 @@ export interface MedicalSummaryData {
     status: string;
   }>;
   generatedDate?: string;
+  /** Heading under the clinic name. Default "MEDICAL RECORD SUMMARY". */
+  documentTitle?: string;
+  /** Most visit notes to print, newest first. Default 5; null for all. */
+  maxNotes?: number | null;
+  /** Formatted vitals rows, newest first, already in the clinic's units. */
+  vitals?: Array<{
+    date: string;
+    temperature: string;
+    heartRate: string;
+    respiratoryRate: string;
+    weight: string;
+    bodyCondition: string;
+    pain: string;
+    notes?: string;
+  }>;
+  /** Files kept in the chart (labs, imaging, outside records, consents). */
+  chartFiles?: Array<{ name: string; kind: string; date: string }>;
 }
 
 export function generateMedicalSummaryPdf(data: MedicalSummaryData): jsPDF {
@@ -527,7 +544,7 @@ export function generateMedicalSummaryPdf(data: MedicalSummaryData): jsPDF {
   doc.setFont(FONT, "bold");
   doc.setFontSize(16);
   setColor(doc, COLOR_DARK);
-  doc.text("MEDICAL RECORD SUMMARY", PAGE_MARGIN, y);
+  doc.text(data.documentTitle ?? "MEDICAL RECORD SUMMARY", PAGE_MARGIN, y);
 
   y += 3;
   drawLine(doc, y);
@@ -686,11 +703,62 @@ export function generateMedicalSummaryPdf(data: MedicalSummaryData): jsPDF {
     }
   }
 
-  // ---- Recent SOAP Notes ----------------------------------------------------
-  if (data.recentNotes.length > 0) {
-    sectionHeading("Recent SOAP Notes");
+  // ---- Vitals ---------------------------------------------------------------
+  if ((data.vitals?.length ?? 0) > 0) {
+    sectionHeading("Vitals");
+    const columns: Array<[string, number]> = [
+      ["Date", 0],
+      ["Temp", 0.24],
+      ["HR", 0.38],
+      ["RR", 0.48],
+      ["Weight", 0.58],
+      ["BCS", 0.74],
+      ["Pain", 0.88],
+    ];
+    const [vr, vg, vb] = hexToRgb(COLOR_LIGHT_GRAY);
+    doc.setFillColor(vr, vg, vb);
+    doc.rect(PAGE_MARGIN, y - 4, CONTENT_WIDTH, 8, "F");
+    doc.setFont(FONT, "bold");
+    doc.setFontSize(9);
+    setColor(doc, COLOR_DARK);
+    for (const [label, offset] of columns) {
+      doc.text(label, PAGE_MARGIN + 2 + CONTENT_WIDTH * offset, y);
+    }
+    y += 8;
+    doc.setFont(FONT, "normal");
+    for (const row of data.vitals ?? []) {
+      y = ensureSpace(doc, y, 7);
+      setColor(doc, COLOR_DARK);
+      const values = [
+        row.date,
+        row.temperature,
+        row.heartRate,
+        row.respiratoryRate,
+        row.weight,
+        row.bodyCondition,
+        row.pain,
+      ];
+      values.forEach((value, index) => {
+        doc.text(value, PAGE_MARGIN + 2 + CONTENT_WIDTH * columns[index]![1], y);
+      });
+      y += 5;
+      if (row.notes) {
+        setColor(doc, COLOR_GRAY);
+        doc.setFontSize(8);
+        writeWrappedText(row.notes, PAGE_MARGIN + 4, CONTENT_WIDTH - 8);
+        doc.setFontSize(9);
+      }
+      y += 1;
+    }
+  }
 
-    const notesToShow = data.recentNotes.slice(0, 5);
+  // ---- Visit Notes ----------------------------------------------------------
+  if (data.recentNotes.length > 0) {
+    const maxNotes = data.maxNotes === undefined ? 5 : data.maxNotes;
+    sectionHeading(maxNotes === null ? "Visit Notes" : "Recent SOAP Notes");
+
+    const notesToShow =
+      maxNotes === null ? data.recentNotes : data.recentNotes.slice(0, maxNotes);
     for (const note of notesToShow) {
       y = ensureSpace(doc, y, 30);
 
@@ -843,6 +911,23 @@ export function generateMedicalSummaryPdf(data: MedicalSummaryData): jsPDF {
       setColor(doc, COLOR_GRAY);
       doc.text(rx.status, pColStat - 2, y, { align: "right" });
       y += 6;
+    }
+  }
+
+  // ---- Other Files In The Chart ---------------------------------------------
+  if ((data.chartFiles?.length ?? 0) > 0) {
+    sectionHeading("Other Files In The Chart");
+    doc.setFontSize(9);
+    for (const file of data.chartFiles ?? []) {
+      y = ensureSpace(doc, y, 7);
+      doc.setFont(FONT, "normal");
+      setColor(doc, COLOR_DARK);
+      writeWrappedText(
+        `${file.date}  ${file.kind}: ${file.name}`,
+        PAGE_MARGIN + 2,
+        CONTENT_WIDTH - 4,
+      );
+      y += 1;
     }
   }
 

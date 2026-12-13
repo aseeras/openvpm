@@ -208,6 +208,14 @@ jobs:
           TELEHEALTH_DB_INTEGRATION: "1"
         run: pnpm --filter @openpims/web exec vitest run server/__tests__/telehealth-visits.integration.test.ts
 
+      # Sending records to another vet runs as openpims_app: it needs the
+      # owner's signed records release, only sends files from that pet's
+      # chart, logs every send, and a stopped or expired link never opens.
+      - name: Execute records release contract
+        env:
+          RECORDS_RELEASE_DB_INTEGRATION: "1"
+        run: pnpm --filter @openpims/web exec vitest run server/__tests__/records-releases.integration.test.ts
+
       # Steven Dennis exposed a real route-level patient merge 500 caused by
       # changing isolation inside a nested savepoint. Exercise the protected
       # router as openpims_app and prove the event is written in the outer

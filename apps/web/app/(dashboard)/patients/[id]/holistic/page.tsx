@@ -23,6 +23,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { CapturePhotos } from "@/components/records/capture-photos";
 import { MODALITIES, type Modality } from "@/lib/holistic/tcm-reference";
+import { findMapPoint } from "@/lib/acupuncture-map/points";
 import {
   formatTcmWorkupAsText,
   TCM_WORKUP_MAX_PHOTOS,
@@ -532,7 +533,18 @@ function PointList({ points }: { points: TcmPointPlan[] }) {
     <ul className="space-y-2">
       {points.map((p) => (
         <li key={p.code} className="text-sm">
-          <span className="font-semibold">{p.code}</span> {p.name}
+          {findMapPoint(p.code) ? (
+            <Link
+              href={`/acupuncture?point=${encodeURIComponent(p.code)}`}
+              className="font-semibold text-primary underline-offset-2 hover:underline"
+              title="Show on the acupuncture map"
+            >
+              {p.code}
+            </Link>
+          ) : (
+            <span className="font-semibold">{p.code}</span>
+          )}{" "}
+          {p.name}
           {p.pregnancyCaution && (
             <Badge variant="warning" className="ml-2">
               Pregnancy caution
