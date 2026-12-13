@@ -1269,7 +1269,7 @@ function VisitCloseout({
   const [noChargeReason, setNoChargeReason] = useState("");
   const [invoiceDueDate, setInvoiceDueDate] = useState("");
   const [handoffMethod, setHandoffMethod] = useState<
-    "" | "print" | "verbal" | "declined"
+    "" | "print" | "verbal" | "declined" | "sent"
   >("");
   const [amendmentReason, setAmendmentReason] = useState("");
   const [followUpResolution, setFollowUpResolution] = useState<
@@ -1461,6 +1461,9 @@ function VisitCloseout({
     },
     onError: (error) => toast.error(error.message),
   });
+  const emailVisitSummary = trpc.encounters.emailVisitSummary.useMutation({
+    onError: (error) => toast.error(error.message),
+  });
   const reopenClinical = trpc.encounters.reopenClinical.useMutation({
     onSuccess: async () => {
       toast.success(
@@ -1496,6 +1499,105 @@ function VisitCloseout({
   const amendingClinical = Boolean(closeout?.amendmentDraft);
   const clinicalLocked = signedClinical && !amendingClinical;
   const isCompleted = closeout?.status === "completed";
+  // Finishing a visit: send the owner summary when that is the handoff, then
+  // complete checkout. The summary goes out before checkout so a failed send
+  // never records a handoff that did not happen.
+  async function finishVisit(args: {
+    expectedRevision: number;
+    chargeDisposition: "paid" | "accounts_receivable" | "no_charge";
+    handoffMethod: "print" | "verbal" | "declined" | "sent";
+  }) {
+    if (args.handoffMethod === "sent") {
+      const sent = await emailVisitSummary
+        .mutateAsync({ appointmentId })
+        .catch(() => null);
+      if (!sent) return false;
+      toast.success(`Visit summary emailed to ${sent.sentTo}`);
+    }
+    const done = await completeVisit
+      .mutateAsync({
+        appointmentId,
+        expectedRevision: args.expectedRevision,
+        chargeDisposition: args.chargeDisposition,
+        noChargeReason:
+          args.chargeDisposition === "no_charge" ? noChargeReason || null : null,
+        invoiceDueDate:
+          args.chargeDisposition === "accounts_receivable"
+            ? invoiceDueDate
+            : null,
+        handoffMethod: args.handoffMethod,
+      })
+      .catch(() => null);
+    return Boolean(done);
+  }
+
+  // A fully paid visit invoice answers billing, and an owner email on file
+  // makes "email the summary" the handoff. Both stay changeable.
+  const invoicePaidInFull = Boolean(
+    activeInvoice &&
+      activeInvoice.itemCount > 0 &&
+      activeInvoice.status === "paid" &&
+      activeInvoice.balanceDueCents === 0,
+  );
+  useEffect(() => {
+    if (!clinicalLocked || isCompleted) return;
+    if (!chargeDisposition && invoicePaidInFull) setChargeDisposition("paid");
+    if (!handoffMethod && data?.ownerHasEmail) setHandoffMethod("sent");
+  }, [
+    clinicalLocked,
+    isCompleted,
+    chargeDisposition,
+    handoffMethod,
+    invoicePaidInFull,
+    data?.ownerHasEmail,
+  ]);
+  const canFinishInOneStep =
+    invoicePaidInFull &&
+    data?.ownerHasEmail === true &&
+    canManageVisit(role) &&
+    !amendingClinical;
+
+  // "Sign and finish visit": sign the handoff, email the summary, and
+  // complete checkout in one tap when the visit is already paid.
+  async function signAndFinishVisit() {
+    if (!canFinishInOneStep) return;
+    if (autosaveTimerRef.current !== null) {
+      window.clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
+    }
+    const saved = await persistCloseoutDraft();
+    if (!saved || conflictRef.current || !window.navigator.onLine) return;
+    const fields = { ...fieldsRef.current };
+    const signed = await finalizeClinical
+      .mutateAsync({
+        appointmentId,
+        expectedRevision: revisionRef.current,
+        diagnosisSummary: fields.diagnosisSummary || null,
+        dischargeInstructions: fields.dischargeInstructions || null,
+        warningSigns: fields.warningSigns || null,
+        noInstructionsReason: fields.noInstructionsReason || null,
+        prescriptionDisposition: fields.prescriptionDisposition || null,
+        followUpDisposition: fields.followUpDisposition || null,
+        followUpNotes: fields.followUpNotes || null,
+        followUpAppointmentId: fields.followUpAppointmentId || null,
+        followUpDueDate: fields.followUpDueDate || null,
+        followUpAssignedTo: fields.followUpAssignedTo || null,
+        documentationExceptionReason:
+          fields.documentationExceptionReason || null,
+      })
+      .catch(() => null);
+    if (!signed) return;
+    const latest = await utils.encounters.getCloseout
+      .fetch({ appointmentId })
+      .catch(() => null);
+    if (!latest?.closeout) return;
+    await finishVisit({
+      expectedRevision: latest.closeout.revision,
+      chargeDisposition: "paid",
+      handoffMethod: "sent",
+    });
+  }
+
   // Practices that never prescribe answer the prescription question
   // automatically, unless a prescription is linked to this visit.
   const skipPrescriptionQuestion =
@@ -2233,6 +2335,11 @@ function VisitCloseout({
               onUseServer={() => void restoreServerCloseoutDraft()}
               onOverwrite={() => void overwriteServerCloseoutDraft()}
               onFinalize={() => void finalizeClinicalHandoff()}
+              canFinishInOneStep={canFinishInOneStep}
+              isFinishing={
+                emailVisitSummary.isPending || completeVisit.isPending
+              }
+              onSignAndFinish={() => void signAndFinishVisit()}
             />
           ) : (
             <div className="rounded-md border border-border bg-muted/30 p-4 text-sm text-muted-foreground">
@@ -2543,22 +2650,18 @@ function VisitCloseout({
             setNoChargeReason={setNoChargeReason}
             handoffMethod={handoffMethod}
             setHandoffMethod={setHandoffMethod}
-            isPending={completeVisit.isPending || invoicesQuery.isLoading}
+            ownerHasEmail={data.ownerHasEmail}
+            isPending={
+              completeVisit.isPending ||
+              emailVisitSummary.isPending ||
+              invoicesQuery.isLoading
+            }
             onDownload={downloadDischarge}
             onComplete={() => {
               if (!chargeDisposition || !handoffMethod || !closeout) return;
-              completeVisit.mutate({
-                appointmentId,
+              void finishVisit({
                 expectedRevision: closeout.revision,
                 chargeDisposition,
-                noChargeReason:
-                  chargeDisposition === "no_charge"
-                    ? noChargeReason || null
-                    : null,
-                invoiceDueDate:
-                  chargeDisposition === "accounts_receivable"
-                    ? invoiceDueDate
-                    : null,
                 handoffMethod,
               });
             }}
@@ -2572,7 +2675,10 @@ function VisitCloseout({
             </p>
             <p className="mt-1 text-muted-foreground">
               Billing: {closeout?.chargeDisposition?.replace("_", " ")} · Owner
-              handoff: {closeout?.handoffMethod}
+              handoff:{" "}
+              {closeout?.handoffMethod === "sent"
+                ? "summary emailed to owner"
+                : closeout?.handoffMethod}
             </p>
           </div>
         ) : null}
@@ -2663,6 +2769,9 @@ type ClinicalCloseoutFormProps = {
   onUseServer: () => void;
   onOverwrite: () => void;
   onFinalize: () => void;
+  canFinishInOneStep: boolean;
+  isFinishing: boolean;
+  onSignAndFinish: () => void;
 };
 
 function ClinicalCloseoutForm(props: ClinicalCloseoutFormProps) {
@@ -3259,15 +3368,39 @@ function ClinicalCloseoutForm(props: ClinicalCloseoutFormProps) {
           <Save className="mr-2 h-4 w-4" />
           Save draft
         </Button>
-        <Button disabled={!canFinalizeNow} onClick={props.onFinalize}>
-          {props.isFinalizing ? (
+        <Button
+          variant={props.canFinishInOneStep ? "outline" : "default"}
+          disabled={!canFinalizeNow || props.isFinishing}
+          onClick={props.onFinalize}
+        >
+          {props.isFinalizing && !props.canFinishInOneStep ? (
             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
           ) : (
             <ClipboardCheck className="mr-2 h-4 w-4" />
           )}
-          Finalize clinical handoff
+          {props.canFinishInOneStep ? "Sign only" : "Finalize clinical handoff"}
         </Button>
+        {props.canFinishInOneStep ? (
+          <Button
+            disabled={!canFinalizeNow || props.isFinishing}
+            onClick={props.onSignAndFinish}
+          >
+            {props.isFinalizing || props.isFinishing ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : (
+              <Check className="mr-2 h-4 w-4" />
+            )}
+            Sign and finish visit
+          </Button>
+        ) : null}
       </div>
+      {props.canFinishInOneStep ? (
+        <p className="text-right text-xs text-muted-foreground">
+          The visit is paid. Sign and finish visit signs this handoff, emails
+          the summary to the owner (also shown in their client portal), and
+          completes checkout.
+        </p>
+      ) : null}
       {!props.canFinalize ? (
         <p className="text-right text-xs text-muted-foreground">
           A veterinarian must finalize doctor-required visit instructions.
@@ -3460,6 +3593,7 @@ function OperationalCloseoutForm({
   isPending,
   onDownload,
   onComplete,
+  ownerHasEmail,
 }: {
   activeInvoice: {
     id: string;
@@ -3480,8 +3614,11 @@ function OperationalCloseoutForm({
   minimumDueDate: string;
   noChargeReason: string;
   setNoChargeReason: (value: string) => void;
-  handoffMethod: "" | "print" | "verbal" | "declined";
-  setHandoffMethod: (value: "" | "print" | "verbal" | "declined") => void;
+  handoffMethod: "" | "print" | "verbal" | "declined" | "sent";
+  setHandoffMethod: (
+    value: "" | "print" | "verbal" | "declined" | "sent",
+  ) => void;
+  ownerHasEmail: boolean;
   isPending: boolean;
   onDownload: () => void;
   onComplete: () => void;
@@ -3578,6 +3715,10 @@ function OperationalCloseoutForm({
             className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
           >
             <option value="">Choose...</option>
+            <option value="sent" disabled={!ownerHasEmail}>
+              Email summary to owner (also in client portal)
+              {ownerHasEmail ? "" : " — no email on file"}
+            </option>
             <option value="print">Printed or downloaded for owner</option>
             <option value="verbal">Reviewed verbally with owner</option>
             <option value="declined">Owner declined instructions</option>
@@ -3661,7 +3802,7 @@ function OperationalCloseoutForm({
           ) : (
             <Check className="mr-2 h-4 w-4" />
           )}
-          Complete visit
+          {handoffMethod === "sent" ? "Send summary and finish visit" : "Finish visit"}
         </Button>
       </div>
     </div>

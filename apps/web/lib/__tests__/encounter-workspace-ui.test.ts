@@ -271,7 +271,7 @@ describe("clinic encounter workspace", () => {
     expect(workspaceSource).toContain("Before finalizing");
     expect(workspaceSource).toContain("Documented exception");
     expect(workspaceSource).toContain("linkedMedicationCount");
-    expect(workspaceSource).toContain("disabled={!canFinalizeNow}");
+    expect(workspaceSource).toContain("disabled={!canFinalizeNow || props.isFinishing}");
     expect(workspaceSource).toContain(
       "data?.canFinalizeDoctorRequiredVisit === true",
     );
@@ -357,6 +357,21 @@ describe("clinic encounter workspace", () => {
       "setSuggestedRecheckWeeks(weeksFromNextVisit(draft.nextVisit))",
     );
     expect(workspaceSource).toContain('" (suggested)"');
+  });
+
+  it("finishes a paid visit in one step and emails the summary before checkout", () => {
+    expect(workspaceSource).toContain("Sign and finish visit");
+    expect(workspaceSource).toContain("async function signAndFinishVisit()");
+    expect(workspaceSource).toContain("trpc.encounters.emailVisitSummary.useMutation");
+    // The summary is sent before checkout records the "sent" handoff.
+    const finish = workspaceSource.slice(
+      workspaceSource.indexOf("async function finishVisit("),
+    );
+    expect(finish.indexOf("emailVisitSummary")).toBeLessThan(
+      finish.indexOf("completeVisit"),
+    );
+    expect(workspaceSource).toContain('setHandoffMethod("sent")');
+    expect(workspaceSource).toContain('setChargeDisposition("paid")');
   });
 
   it("makes compact field closeout exception-driven without weakening safeguards", () => {

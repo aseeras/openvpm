@@ -279,14 +279,12 @@ test("runs the synthetic patient-chart to field-closeout flow", async ({
   await expect(page.getByText("Copied from the Plan.")).toBeVisible();
   await page.getByLabel("Prescriptions").selectOption("prescribed");
   await page.getByLabel("Follow-up").selectOption("none");
-  await page.getByRole("button", { name: "Finalize clinical handoff" }).click();
+  // The visit is paid and the owner has an email address, so one tap signs
+  // the handoff, emails the summary, and completes checkout.
+  await page.getByRole("button", { name: "Sign and finish visit" }).click();
   await expect(
-    page.getByText("Clinical handoff finalized").first(),
+    page.getByText("Visit summary emailed to").first(),
   ).toBeVisible();
-
-  await page.getByLabel("Billing disposition").selectOption("paid");
-  await page.getByLabel("Owner handoff").selectOption("verbal");
-  await page.getByRole("button", { name: "Complete visit" }).click();
   await expect(page.getByText("Visit completed safely").first()).toBeVisible();
   await screenshot(page, "ambulatory-workspace-ipad");
 
