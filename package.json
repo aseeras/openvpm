@@ -58,10 +58,12 @@
       "undici@6": "6.29.1",
       "uuid": "11.1.1",
       "vite@7": "7.3.7",
-      "zod@4": "4.6.7"
+      "zod@4": "4.6.7",
+      "postcss-selector-parser@6": "6.1.5",
+      "terser@5": "5.51.3"
     },
     "patchedDependencies": {
-      "next@15.5.28": "patches/next@15.5.28.patch"
+      "next@15.5.29": "patches/next@15.5.29.patch"
     }
   },
   "packageManager": "pnpm@9.15.0",
