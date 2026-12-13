@@ -125,6 +125,7 @@ function createDb(opts?: {
     transaction,
     execute,
     updateSet,
+    updateReturning,
     insertValues,
     deleteFrom,
     deleteWhere,
@@ -506,6 +507,24 @@ describe("settings admin stale target safety", () => {
     ).toBeGreaterThanOrEqual(15);
     expect(SETTINGS_SOURCE).not.toContain("practice?.settings ?? {}");
     expect(SETTINGS_SOURCE).not.toContain('practice?.name ?? "OpenVPM"');
+  });
+
+  it("never returns the password hash from a staff update", async () => {
+    const { db, updateReturning } = createDb({
+      updatedRows: [{ id: STAFF_ID, name: "Taylor" }],
+    });
+
+    await callerWithDb(db).updateUser({ id: STAFF_ID, name: "Taylor" });
+
+    expect(updateReturning).toHaveBeenCalledTimes(1);
+    const columns = (updateReturning.mock.calls[0] as unknown[])[0] as Record<
+      string,
+      unknown
+    >;
+    expect(columns).toBeDefined();
+    expect(Object.keys(columns).sort()).toEqual(
+      ["email", "id", "isVeterinarian", "licenseNumber", "name", "phone", "role"],
+    );
   });
 
   it("rejects stale staff updates with a typed not-found error", async () => {

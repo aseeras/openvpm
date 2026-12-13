@@ -612,6 +612,18 @@ interface PracticeSettings {
   [k: string]: unknown;
 }
 
+// What a staff update hands back to the browser: never the password hash or
+// other sign-in secrets on the users row.
+const STAFF_USER_RESULT_COLUMNS = {
+  id: users.id,
+  name: users.name,
+  email: users.email,
+  role: users.role,
+  isVeterinarian: users.isVeterinarian,
+  phone: users.phone,
+  licenseNumber: users.licenseNumber,
+};
+
 export const settingsRouter = createRouter({
   // ── Practice ──────────────────────────────────────────────
 
@@ -2697,7 +2709,7 @@ export const settingsRouter = createRouter({
                 isNull(users.deletedAt),
               ),
             )
-            .returning();
+            .returning(STAFF_USER_RESULT_COLUMNS);
 
           if (!updated) {
             throw new TRPCError({
@@ -2721,7 +2733,7 @@ export const settingsRouter = createRouter({
             isNull(users.deletedAt),
           ),
         )
-        .returning();
+        .returning(STAFF_USER_RESULT_COLUMNS);
       if (!updated) {
         throw new TRPCError({ code: "NOT_FOUND", message: "User not found" });
       }
