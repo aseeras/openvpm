@@ -4,9 +4,9 @@
  * Each tutorial reproduces a protocol from a published veterinary source and
  * adapts it to the dog in front of the vet only where that source (or the
  * Merck Veterinary Manual's safety guidance) says how. Nothing here names a
- * drug or a dose: ZenPaws does not prescribe medication, and these are
+ * drug or a dose: many integrative practices do not prescribe, and these are
  * acupuncture references only. All of it is clinical reference material for
- * Dr. Blake's review, not a treatment order.
+ * the treating veterinarian's review, not a treatment order.
  */
 
 import type { SourceId } from "./sources";
@@ -178,7 +178,7 @@ export function generalDogNotes(dog: DogProfile): Note[] {
   }
   if (has("pregnant")) {
     notes.push({
-      text: "Pregnant: points with a \"Pregnancy caution\" badge are traditionally avoided. Published evidence of serious harm is lacking, so this is Dr. Blake's call.",
+      text: "Pregnant: points with a \"Pregnancy caution\" badge are traditionally avoided. Published evidence of serious harm is lacking, so this is the veterinarian's call.",
       source: "merckRobinson",
       tone: "warning",
     });
@@ -559,7 +559,7 @@ const calming: Tutorial = {
         {
           codes: ["An-shen", "GB-21"],
           label: "An-shen or GB-21, both sides",
-          note: "The study injected fluid at the point (aqua-acupuncture). Dry needling the same points is Dr. Blake's choice.",
+          note: "The study injected fluid at the point (aqua-acupuncture). Dry needling the same points is the veterinarian's choice.",
           source: "kintzKonegger2022",
         },
       ];
@@ -603,7 +603,7 @@ const seizures: Tutorial = {
       tone: "warning",
     },
   ],
-  session: [{ text: "No controlled study gives a schedule. Dr. Blake sets the plan." }],
+  session: [{ text: "No controlled study gives a schedule. The veterinarian sets the plan." }],
   steps: [
     { text: "Confirm the dog's seizure history and current care with the owner and primary vet." },
     { text: "Locate GV-20 on the midline between the ear tips, then An-shen and Nao Shu on each side.", source: "littlefield2019" },

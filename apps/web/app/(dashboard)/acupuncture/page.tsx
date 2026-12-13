@@ -107,7 +107,7 @@ function AcupunctureWorkspace() {
         </div>
         <Badge variant="warning" className="gap-1 whitespace-nowrap">
           <AlertTriangle className="h-3 w-3" />
-          Clinical reference for Dr. Blake to review
+          Clinical reference: veterinarian to review
         </Badge>
       </div>
 
@@ -503,7 +503,7 @@ function TutorialsTab({
           </button>
         ))}
         <p className="px-1 pt-2 text-xs text-muted-foreground">
-          More ailments can be added once Dr. Blake picks the sources she trusts for them.
+          More ailments can be added as the practice chooses sources for them.
         </p>
       </nav>
       <TutorialView key={tutorial.id} tutorial={tutorial} dog={dog} setDog={setDog} selected={selected} onSelect={onSelect} />
