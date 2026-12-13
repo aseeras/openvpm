@@ -344,7 +344,7 @@ describe("clinic encounter workspace", () => {
     // Both the clinic and the field-visit closeout honor the setting.
     expect(
       workspaceSource.split(
-        "ambulatoryProfile?.prescribesMedications !== false",
+        "prescribesMedications={\n                ambulatoryProfile?.prescribesMedications !== false",
       ).length - 1,
     ).toBe(2);
   });
@@ -363,6 +363,30 @@ describe("clinic encounter workspace", () => {
       "setSuggestedRecheckWeeks(weeksFromNextVisit(draft.nextVisit))",
     );
     expect(workspaceSource).toContain('" (suggested)"');
+  });
+
+  it("takes the visit payment at checkout instead of sending staff to Billing", () => {
+    expect(workspaceSource).toContain("const canTakePaymentHere = Boolean(");
+    expect(workspaceSource).toContain("trpc.billing.recordPayment.useMutation()");
+    // Signing comes first: billing refuses payment before the handoff is signed.
+    const signAndFinish = workspaceSource.slice(
+      workspaceSource.indexOf("async function signAndFinishVisit()"),
+    );
+    expect(signAndFinish.indexOf("finalizeClinical")).toBeLessThan(
+      signAndFinish.indexOf("takeVisitPayment(visitPaymentMethod)"),
+    );
+    expect(signAndFinish.indexOf("takeVisitPayment(visitPaymentMethod)")).toBeLessThan(
+      signAndFinish.indexOf("finishVisit({"),
+    );
+    // A retried tap reuses the operation id, so one payment is recorded.
+    expect(workspaceSource).toContain("paymentOperationRef.current?.key !== key");
+    expect(workspaceSource).toContain("Took payment at the visit?");
+  });
+
+  it("hides prescribing for practices that do not prescribe", () => {
+    expect(workspaceSource).toContain(
+      "ambulatoryProfile?.prescribesMedications !== false &&\n                    visitOpenForClinicalEntry",
+    );
   });
 
   it("finishes a paid visit in one step and emails the summary before checkout", () => {

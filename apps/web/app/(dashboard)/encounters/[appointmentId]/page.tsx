@@ -189,6 +189,70 @@ const APPOINTMENT_STATUS_LABELS: Record<string, string> = {
   cancelled: "Cancelled",
 };
 
+type VisitPaymentMethod =
+  | "cash"
+  | "check"
+  | "credit_card"
+  | "debit_card"
+  | "other";
+
+const VISIT_PAYMENT_METHODS: Array<{ value: VisitPaymentMethod; label: string }> =
+  [
+    { value: "cash", label: "Cash" },
+    { value: "check", label: "Check" },
+    { value: "credit_card", label: "Credit card" },
+    { value: "debit_card", label: "Debit card" },
+    { value: "other", label: "Other" },
+  ];
+
+function visitPaymentMethodLabel(method: VisitPaymentMethod): string {
+  return (
+    VISIT_PAYMENT_METHODS.find((option) => option.value === method)?.label ??
+    "Other"
+  );
+}
+
+// Billing records payments for these roles only.
+function canRecordVisitPayment(role?: string | null): boolean {
+  return role === "admin" || role === "front_desk";
+}
+
+function followUpSummaryLabel(disposition?: string | null): string {
+  if (disposition === "needed") return "Follow-up needed";
+  if (disposition === "scheduled") return "Follow-up scheduled";
+  if (disposition === "none") return "No follow-up needed";
+  return "";
+}
+
+function VisitPaymentMethodSelect({
+  id,
+  value,
+  onChange,
+  disabled,
+}: {
+  id: string;
+  value: VisitPaymentMethod;
+  onChange: (value: VisitPaymentMethod) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <select
+      id={id}
+      aria-label="How the owner paid"
+      value={value}
+      disabled={disabled}
+      onChange={(event) => onChange(event.target.value as VisitPaymentMethod)}
+      className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+    >
+      {VISIT_PAYMENT_METHODS.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 function canManageVisit(role?: string | null): boolean {
   return (
     role === "admin" ||
@@ -814,6 +878,7 @@ export default function EncounterWorkspacePage() {
                     ) : null}
                     {canCreateSoap(role) &&
                     !isAmbulatoryWorkspace &&
+                    ambulatoryProfile?.prescribesMedications !== false &&
                     visitOpenForClinicalEntry ? (
                       <Button size="sm" variant="outline" asChild>
                         <Link
@@ -1554,8 +1619,59 @@ function VisitCloseout({
     invoicePaidInFull,
     data?.ownerHasEmail,
   ]);
+  // An open visit balance can be paid right here by the roles that record
+  // payments, so finishing a visit never needs a trip to Billing.
+  const canTakePaymentHere = Boolean(
+    activeInvoice &&
+      activeInvoice.itemCount > 0 &&
+      ["draft", "sent", "overdue"].includes(activeInvoice.status) &&
+      activeInvoice.balanceDueCents > 0 &&
+      canRecordVisitPayment(role),
+  );
+  const [visitPaymentMethod, setVisitPaymentMethod] =
+    useState<VisitPaymentMethod>("cash");
+  const markVisitInvoiceSent = trpc.billing.updateInvoiceStatus.useMutation();
+  const recordVisitPayment = trpc.billing.recordPayment.useMutation();
+  const paymentOperationRef = useRef<{ key: string; id: string } | null>(null);
+  const isTakingPayment =
+    markVisitInvoiceSent.isPending || recordVisitPayment.isPending;
+  async function takeVisitPayment(method: VisitPaymentMethod) {
+    const invoice = activeInvoice;
+    if (!invoice || invoice.balanceDueCents <= 0) return false;
+    // One operation id per invoice balance, so a retried tap cannot record
+    // the same payment twice.
+    const key = `${invoice.id}:${invoice.balanceDueCents}`;
+    if (paymentOperationRef.current?.key !== key) {
+      paymentOperationRef.current = { key, id: crypto.randomUUID() };
+    }
+    const amount = (invoice.balanceDueCents / 100).toFixed(2);
+    try {
+      if (invoice.status === "draft") {
+        await markVisitInvoiceSent.mutateAsync({
+          id: invoice.id,
+          status: "sent",
+        });
+      }
+      await recordVisitPayment.mutateAsync({
+        invoiceId: invoice.id,
+        operationId: paymentOperationRef.current.id,
+        amount,
+        method,
+        notes: "Taken at visit checkout",
+      });
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "The payment was not recorded.",
+      );
+      await refresh();
+      return false;
+    }
+    toast.success(`${formatCurrency(Number(amount))} payment recorded`);
+    await refresh();
+    return true;
+  }
   const canFinishInOneStep =
-    invoicePaidInFull &&
+    (invoicePaidInFull || canTakePaymentHere) &&
     data?.ownerHasEmail === true &&
     canManageVisit(role) &&
     !amendingClinical;
@@ -1590,6 +1706,10 @@ function VisitCloseout({
       })
       .catch(() => null);
     if (!signed) return;
+    if (!invoicePaidInFull) {
+      const paid = await takeVisitPayment(visitPaymentMethod);
+      if (!paid) return;
+    }
     const latest = await utils.encounters.getCloseout
       .fetch({ appointmentId })
       .catch(() => null);
@@ -2339,8 +2459,17 @@ function VisitCloseout({
               onOverwrite={() => void overwriteServerCloseoutDraft()}
               onFinalize={() => void finalizeClinicalHandoff()}
               canFinishInOneStep={canFinishInOneStep}
+              paymentDueCents={
+                canFinishInOneStep && !invoicePaidInFull
+                  ? (activeInvoice?.balanceDueCents ?? 0)
+                  : 0
+              }
+              paymentMethod={visitPaymentMethod}
+              setPaymentMethod={setVisitPaymentMethod}
               isFinishing={
-                emailVisitSummary.isPending || completeVisit.isPending
+                emailVisitSummary.isPending ||
+                completeVisit.isPending ||
+                isTakingPayment
               }
               onSignAndFinish={() => void signAndFinishVisit()}
             />
@@ -2357,9 +2486,14 @@ function VisitCloseout({
               <div>
                 <h3 className="font-medium">1. Clinical handoff finalized</h3>
                 <p className="text-sm text-muted-foreground">
-                  {closeout?.medicationSnapshot.length ?? 0} visit medication
-                  {closeout?.medicationSnapshot.length === 1 ? "" : "s"} ·{" "}
-                  {closeout?.followUpDisposition?.replace("_", " ")}
+                  {skipPrescriptionQuestion ? null : (
+                    <>
+                      {closeout?.medicationSnapshot.length ?? 0} visit
+                      medication
+                      {closeout?.medicationSnapshot.length === 1 ? "" : "s"} ·{" "}
+                    </>
+                  )}
+                  {followUpSummaryLabel(closeout?.followUpDisposition)}
                 </p>
               </div>
               <Button variant="outline" size="sm" onClick={downloadDischarge}>
@@ -2654,7 +2788,17 @@ function VisitCloseout({
             handoffMethod={handoffMethod}
             setHandoffMethod={setHandoffMethod}
             ownerHasEmail={data.ownerHasEmail}
+            canTakePayment={canTakePaymentHere}
+            paymentMethod={visitPaymentMethod}
+            setPaymentMethod={setVisitPaymentMethod}
+            isTakingPayment={isTakingPayment}
+            onTakePayment={() => {
+              void takeVisitPayment(visitPaymentMethod).then((paid) => {
+                if (paid) setChargeDisposition("paid");
+              });
+            }}
             isPending={
+              isTakingPayment ||
               completeVisit.isPending ||
               emailVisitSummary.isPending ||
               invoicesQuery.isLoading
@@ -2773,6 +2917,9 @@ type ClinicalCloseoutFormProps = {
   onOverwrite: () => void;
   onFinalize: () => void;
   canFinishInOneStep: boolean;
+  paymentDueCents: number;
+  paymentMethod: VisitPaymentMethod;
+  setPaymentMethod: (value: VisitPaymentMethod) => void;
   isFinishing: boolean;
   onSignAndFinish: () => void;
 };
@@ -3383,6 +3530,14 @@ function ClinicalCloseoutForm(props: ClinicalCloseoutFormProps) {
           )}
           {props.canFinishInOneStep ? "Sign only" : "Finalize clinical handoff"}
         </Button>
+        {props.canFinishInOneStep && props.paymentDueCents > 0 ? (
+          <VisitPaymentMethodSelect
+            id="closeout-sign-payment-method"
+            value={props.paymentMethod}
+            onChange={props.setPaymentMethod}
+            disabled={props.isFinishing}
+          />
+        ) : null}
         {props.canFinishInOneStep ? (
           <Button
             disabled={!canFinalizeNow || props.isFinishing}
@@ -3393,15 +3548,17 @@ function ClinicalCloseoutForm(props: ClinicalCloseoutFormProps) {
             ) : (
               <Check className="mr-2 h-4 w-4" />
             )}
-            Sign and finish visit
+            {props.paymentDueCents > 0
+              ? `Sign, take ${formatCurrency(props.paymentDueCents / 100)} and finish visit`
+              : "Sign and finish visit"}
           </Button>
         ) : null}
       </div>
       {props.canFinishInOneStep ? (
         <p className="text-right text-xs text-muted-foreground">
-          The visit is paid. Sign and finish visit signs this handoff, emails
-          the summary to the owner (also shown in their client portal), and
-          completes checkout.
+          {props.paymentDueCents > 0
+            ? `One tap signs this handoff, records the ${formatCurrency(props.paymentDueCents / 100)} payment you took (${visitPaymentMethodLabel(props.paymentMethod).toLowerCase()}), emails the summary to the owner (also shown in their client portal), and completes checkout. It does not charge a card.`
+            : "The visit is paid. Sign and finish visit signs this handoff, emails the summary to the owner (also shown in their client portal), and completes checkout."}
         </p>
       ) : null}
       {!props.canFinalize ? (
@@ -3597,6 +3754,11 @@ function OperationalCloseoutForm({
   onDownload,
   onComplete,
   ownerHasEmail,
+  canTakePayment,
+  paymentMethod,
+  setPaymentMethod,
+  isTakingPayment,
+  onTakePayment,
 }: {
   activeInvoice: {
     id: string;
@@ -3622,6 +3784,11 @@ function OperationalCloseoutForm({
     value: "" | "print" | "verbal" | "declined" | "sent",
   ) => void;
   ownerHasEmail: boolean;
+  canTakePayment: boolean;
+  paymentMethod: VisitPaymentMethod;
+  setPaymentMethod: (value: VisitPaymentMethod) => void;
+  isTakingPayment: boolean;
+  onTakePayment: () => void;
   isPending: boolean;
   onDownload: () => void;
   onComplete: () => void;
@@ -3762,6 +3929,29 @@ function OperationalCloseoutForm({
             balance, and place it in accounts receivable. This does not charge a
             card or send an email automatically.
           </p>
+        </div>
+      ) : null}
+      {activeInvoice && canTakePayment && !paidReady ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/5 p-3 text-sm">
+          <p>
+            Took payment at the visit? Record the{" "}
+            {formatCurrency(activeInvoice.balanceDueCents / 100)} here.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <VisitPaymentMethodSelect
+              id="closeout-payment-method"
+              value={paymentMethod}
+              onChange={setPaymentMethod}
+              disabled={isTakingPayment}
+            />
+            <Button size="sm" disabled={isTakingPayment} onClick={onTakePayment}>
+              {isTakingPayment ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : null}
+              Record {formatCurrency(activeInvoice.balanceDueCents / 100)}{" "}
+              payment
+            </Button>
+          </div>
         </div>
       ) : null}
       {activeInvoice ? (
