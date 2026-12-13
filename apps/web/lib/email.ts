@@ -482,6 +482,56 @@ export async function sendVisitSummaryEmail(data: {
 }
 
 // ---------------------------------------------------------------------------
+// Records release (copy of a patient's records to another veterinarian)
+// ---------------------------------------------------------------------------
+
+export async function sendRecordsReleaseEmail(data: {
+  to: string;
+  recipientName: string;
+  patientName: string;
+  clientName: string;
+  practiceName: string;
+  practicePhone?: string;
+  practiceEmail?: string;
+  senderName?: string | null;
+  message?: string | null;
+  fileCount: number;
+  expiresOn: string;
+  recordsUrl: string;
+  idempotencyKey?: string;
+}): Promise<{ success: boolean; id?: string; error?: string }> {
+  const practice = escapeEmailHtml(data.practiceName);
+  const pet = escapeEmailHtml(data.patientName);
+  const files = data.fileCount === 1 ? "1 file" : `${data.fileCount} files`;
+  const body = `
+    <p style="margin:0 0 16px;color:#111827;font-size:15px;line-height:1.6;">Hello ${escapeEmailHtml(data.recipientName)},</p>
+    <p style="margin:0 0 8px;color:#111827;font-size:15px;line-height:1.6;">${practice} is sending you medical records for <strong>${pet}</strong> (owner: ${escapeEmailHtml(data.clientName)}), with the owner's signed permission. There ${data.fileCount === 1 ? "is" : "are"} ${files} to download.</p>
+    ${data.message?.trim() ? `<p style="margin:16px 0 8px;padding:12px 16px;background:#f9fafb;border-left:3px solid #0d9488;color:#111827;font-size:15px;line-height:1.6;">${emailParagraphs(data.message)}${data.senderName ? `<br/><span style="color:#6b7280;">${escapeEmailHtml(data.senderName)}</span>` : ""}</p>` : ""}
+    ${ctaButton("View and download records", escapeEmailHtml(data.recordsUrl))}
+    <p style="margin:0 0 8px;color:#6b7280;font-size:13px;line-height:1.6;">This secure link works until ${escapeEmailHtml(data.expiresOn)}. It contains private medical information, so please don't forward it.${data.practicePhone || data.practiceEmail ? ` Questions or need a new link? Contact ${practice}${data.practicePhone ? ` at ${escapeEmailHtml(data.practicePhone)}` : ""}${data.practiceEmail ? `${data.practicePhone ? " or" : " at"} ${escapeEmailHtml(data.practiceEmail)}` : ""}.` : ""}</p>
+  `;
+  const html = emailLayout(
+    practice,
+    body,
+    practiceFooter({
+      practiceName: practice,
+      practicePhone: data.practicePhone
+        ? escapeEmailHtml(data.practicePhone)
+        : undefined,
+    }),
+  );
+  const result = await sendEmail({
+    to: data.to,
+    subject: `Medical records for ${data.patientName} from ${data.practiceName}`,
+    html,
+    ...(data.practiceEmail ? { replyTo: data.practiceEmail } : {}),
+    redactRecipientInLogs: true,
+    ...(data.idempotencyKey ? { idempotencyKey: data.idempotencyKey } : {}),
+  });
+  return { success: result.success, id: result.id, error: result.error };
+}
+
+// ---------------------------------------------------------------------------
 // Vaccination reminder
 // ---------------------------------------------------------------------------
 

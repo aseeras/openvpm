@@ -2,10 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-const ROUTE_SOURCE = readFileSync(
-  fileURLToPath(new URL("./route.ts", import.meta.url)),
-  "utf8",
-);
+// The route's metadata lookup lives in the shared stored-file reader.
+const ROUTE_SOURCE = [
+  "./route.ts",
+  "../../../../lib/stored-file-read.ts",
+]
+  .map((path) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8"))
+  .join("\n");
 
 const mocks = vi.hoisted(() => {
   const practiceId = "00000000-0000-0000-0000-000000000001";
@@ -478,7 +481,7 @@ describe("file proxy response headers", () => {
 
   it("revalidates private file sessions against active user and practice rows", () => {
     expect(ROUTE_SOURCE).toContain("innerJoin(");
-    expect(ROUTE_SOURCE).toContain("getActiveFileMetadata");
+    expect(ROUTE_SOURCE).toContain("findActiveStoredFile");
     expect(ROUTE_SOURCE).toContain("eq(files.fileKey, key)");
     expect(ROUTE_SOURCE).toContain("eq(files.practiceId, practiceId)");
     expect(ROUTE_SOURCE).toContain("eq(files.category, category)");
