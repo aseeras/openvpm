@@ -160,12 +160,18 @@ export default function PetDetailPage() {
   const shownTab: Tab =
     activeTab ?? (data.visitSummaries.length > 0 ? "visits" : "vaccinations");
 
-  const tabs: { key: Tab; label: string; count: number }[] = [
+  const tabs: { key: Tab; label: string; count: number }[] = ([
     { key: "visits", label: "Visit summaries", count: data.visitSummaries.length },
     { key: "vaccinations", label: "Vaccinations", count: data.vaccinations.length },
     { key: "prescriptions", label: "Prescriptions", count: data.prescriptions.length },
     { key: "weights", label: "Weight History", count: data.weights.length },
-  ];
+  ] as { key: Tab; label: string; count: number }[]).filter(
+    // Practices that never prescribe show no empty Prescriptions tab.
+    (tab) =>
+      tab.key !== "prescriptions" ||
+      tab.count > 0 ||
+      data.practice.prescribesMedications !== false,
+  );
 
   function vaccinationStatus(nextDue: string | null): {
     label: string;

@@ -1,4 +1,5 @@
 import { Resend } from "resend";
+import { homeCareWithoutNextVisit } from "@/lib/ai/home-care-draft-text";
 import {
   openvpmBrand,
   renderWelcomeEmail,
@@ -432,10 +433,15 @@ export async function sendVisitSummaryEmail(data: {
     `<p style="margin:20px 0 6px;color:#0f172a;font-size:16px;font-weight:600;">${label}</p>`;
   const para = (text: string) =>
     `<p style="margin:0 0 8px;color:#111827;font-size:15px;line-height:1.6;">${emailParagraphs(text)}</p>`;
+  // The next visit gets its own section below, so drop a closing
+  // "Next visit: ..." line from the home-care text to avoid saying it twice.
+  const homeCare = data.followUpDueDate
+    ? homeCareWithoutNextVisit(data.homeCare ?? "")
+    : (data.homeCare ?? "");
   const sections = [
     data.summary?.trim() ? heading("About today's visit") + para(data.summary) : "",
-    data.homeCare?.trim()
-      ? heading(`Caring for ${pet} at home`) + para(data.homeCare)
+    homeCare.trim()
+      ? heading(`Caring for ${pet} at home`) + para(homeCare)
       : data.noHomeCareReason?.trim()
         ? heading("Home care") + para(data.noHomeCareReason)
         : "",

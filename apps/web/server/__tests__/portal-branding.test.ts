@@ -110,6 +110,7 @@ describe("portal tenant branding", () => {
       phone: "555-0100",
       email: "care@harbor.example",
       timezone: "America/New_York",
+      prescribesMedications: true,
     });
     expect(result.practice).not.toHaveProperty("settings");
     expect(JSON.stringify(result)).not.toContain("must-not-leak");
