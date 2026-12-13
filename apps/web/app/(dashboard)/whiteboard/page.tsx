@@ -1,7 +1,8 @@
 "use client";
 
+import { withoutSingleLocationName } from "@/lib/locations/display";
 import { doctorDisplayName } from "@/lib/staff/doctor-name";
-import { useState, useEffect, useId, useRef } from "react";
+import { useState, useEffect, useId, useMemo, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
@@ -605,10 +606,15 @@ export default function WhiteboardPage() {
   const settingsMissing =
     !settingsQuery.isLoading && !settingsQuery.error && !settingsQuery.data;
   const pageMissing = activeAppointmentsMissing || settingsMissing;
-  const verifiedActiveAppointments =
-    error || activeAppointmentsMissing || !activeAppointments
-      ? null
-      : activeAppointments;
+  const locationsQuery = trpc.appointments.listLocations.useQuery();
+  const locationCount = locationsQuery.data?.length;
+  const verifiedActiveAppointments = useMemo(
+    () =>
+      error || activeAppointmentsMissing || !activeAppointments
+        ? null
+        : withoutSingleLocationName(activeAppointments, locationCount),
+    [error, activeAppointmentsMissing, activeAppointments, locationCount],
+  );
   const verifiedPracticeSettings =
     settingsQuery.error || settingsMissing || !practiceSettings
       ? null

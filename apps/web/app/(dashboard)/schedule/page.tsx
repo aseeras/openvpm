@@ -1,5 +1,6 @@
 "use client";
 
+import { withoutSingleLocationName } from "@/lib/locations/display";
 import { doctorDisplayName } from "@/lib/staff/doctor-name";
 import { Suspense, useState, useRef, useEffect, useId, useMemo } from "react";
 import { useSession } from "next-auth/react";
@@ -2615,8 +2616,14 @@ function SchedulePageContent() {
   const { data: doctors } = trpc.appointments.listDoctors.useQuery();
   const scheduleLocations = scheduleLocationsQuery.data ?? [];
   const appointments = useMemo(
-    () => sortAppointments(verifiedAppointmentsData ?? []),
-    [verifiedAppointmentsData]
+    () =>
+      sortAppointments(
+        withoutSingleLocationName(
+          verifiedAppointmentsData ?? [],
+          scheduleLocationsQuery.data?.length,
+        ),
+      ),
+    [verifiedAppointmentsData, scheduleLocationsQuery.data?.length]
   );
   const scheduleReady =
     !scheduleError &&
