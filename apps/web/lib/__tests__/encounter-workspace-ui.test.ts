@@ -341,6 +341,12 @@ describe("clinic encounter workspace", () => {
       'if (prescriptionDisposition === "") setPrescriptionDisposition("not_needed")',
     );
     expect(workspaceSource).toContain("hidden={props.hidePrescriptionQuestion}");
+    // Both the clinic and the field-visit closeout honor the setting.
+    expect(
+      workspaceSource.split(
+        "ambulatoryProfile?.prescribesMedications !== false",
+      ).length - 1,
+    ).toBe(2);
   });
 
   it("offers the booked service as a one-tap charge, never adding it silently", () => {
