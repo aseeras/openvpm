@@ -1,0 +1,1 @@
+ALTER TYPE "public"."visit_handoff_method" ADD VALUE 'sent';

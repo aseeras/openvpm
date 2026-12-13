@@ -45,6 +45,8 @@ export const visitHandoffMethodEnum = pgEnum("visit_handoff_method", [
   "print",
   "verbal",
   "declined",
+  // Visit summary emailed to the owner (and shown in the client portal).
+  "sent",
 ]);
 
 export const visitFollowUpResolutionEnum = pgEnum(

@@ -558,6 +558,7 @@ interface PracticeSettings {
     measurementSystem: (typeof MEASUREMENT_SYSTEMS)[number];
     bodyConditionScale: (typeof BODY_CONDITION_SCALES)[number];
     compactCloseout: boolean;
+    prescribesMedications?: boolean;
   };
   /** In-app value tour + finish-setup card progress. */
   onboardingState?: {
@@ -911,6 +912,7 @@ export const settingsRouter = createRouter({
           measurementSystem: z.enum(MEASUREMENT_SYSTEMS),
           bodyConditionScale: z.union([z.literal(5), z.literal(9)]),
           compactCloseout: z.boolean(),
+          prescribesMedications: z.boolean().optional(),
         })
         .strict(),
     )

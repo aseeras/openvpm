@@ -36,6 +36,7 @@ describe("ambulatory workspace rollout", () => {
       measurementSystem: "us_customary",
       bodyConditionScale: 5,
       compactCloseout: false,
+      prescribesMedications: true,
     });
   });
 
