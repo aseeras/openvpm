@@ -29,6 +29,7 @@ import {
   ClipboardList,
   Copy,
   Download,
+  Dumbbell,
   FileText,
   FlaskConical,
   Loader2,
@@ -93,6 +94,8 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { HomeExercisePicker } from "@/components/home-exercises/exercise-picker";
+import { appendExercisesToHomeCare } from "@/lib/home-exercises/exercises";
 import { EmptyState } from "@/components/common/empty-state";
 import type { AppRouter } from "@/server/routers/_app";
 
@@ -3006,6 +3009,7 @@ function ClinicalCloseoutForm(props: ClinicalCloseoutFormProps) {
   );
 
   const [noHomeCareChosen, setNoHomeCareChosen] = useState(false);
+  const [exercisePickerOpen, setExercisePickerOpen] = useState(false);
   // The server draft can arrive after mount, so a saved reason also counts.
   const noHomeCare =
     noHomeCareChosen ||
@@ -3140,6 +3144,17 @@ function ClinicalCloseoutForm(props: ClinicalCloseoutFormProps) {
                   Copy from Plan
                 </Button>
               ) : null}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={props.isSaving}
+                aria-expanded={exercisePickerOpen}
+                onClick={() => setExercisePickerOpen((open) => !open)}
+              >
+                <Dumbbell className="mr-2 h-4 w-4" />
+                Add exercises
+              </Button>
             </div>
           ) : null}
         </div>
@@ -3162,6 +3177,17 @@ function ClinicalCloseoutForm(props: ClinicalCloseoutFormProps) {
               </Button>
             ) : null}
           </div>
+        ) : null}
+        {!noHomeCare && exercisePickerOpen ? (
+          <HomeExercisePicker
+            onClose={() => setExercisePickerOpen(false)}
+            onAdd={(exercises) => {
+              props.setDischargeInstructions(
+                appendExercisesToHomeCare(props.dischargeInstructions, exercises),
+              );
+              props.setNoInstructionsReason("");
+            }}
+          />
         ) : null}
         {!noHomeCare ? (
           <Textarea
