@@ -73,11 +73,6 @@ export interface AgentRunContextHints {
    * run again with writes allowed (smart-glasses mode). Siri stays read-only.
    */
   voiceApproval?: boolean;
-  /**
-   * The instruction comes with a photo of the patient in front of the
-   * clinician, taken with smart glasses ("look at this dog").
-   */
-  photo?: boolean;
 }
 
 /** Per-run context appended to the system prompt: who, when, and where. */
@@ -125,16 +120,6 @@ export function buildRunContextPrompt(input: {
       input.hints.voiceApproval
         ? `${spoken} Changes need the clinician's spoken yes: if a change is needed, use the tool as usual; if write tools are disabled, say in one or two sentences exactly what you would save, then ask them to say yes to save it.`
         : `${spoken} Nothing can be changed from voice; if asked to change something, say to open the app.`,
-    );
-  }
-  if (input.hints?.photo) {
-    lines.push(
-      [
-        "A photo from the clinician's smart glasses is attached: what they are looking at right now, usually the dog in front of them.",
-        "Use what is visible (size and build, coat, posture, how the dog stands or holds a limb, the area shown) together with the patient's chart when one is open.",
-        "For acupuncture questions, base point choices only on lookup_acupuncture_point and get_acupuncture_tutorial results and name their sources. Describe where a point is by its landmarks; never claim to see an exact point on the photo, and say to confirm by palpation.",
-        "Say briefly what you can see that matters, and what you cannot judge from a photo. If something visible needs a hands-on exam first (for example a dog that cannot stand, a wound or swelling), say so first. No drugs or prescriptions.",
-      ].join(" "),
     );
   }
   return lines.join("\n");
@@ -478,8 +463,6 @@ export async function runAgent(opts: {
   history?: Array<{ role: "user" | "assistant"; content: string }>;
   /** What the clinician is looking at in the app, for "this patient". */
   hints?: AgentRunContextHints;
-  /** A JPEG photo (base64) to show the model with the instruction. */
-  photo?: string;
 }): Promise<AgentRunResult> {
   const modelId = activeModelId(opts.model);
   if (!hasProviderConfiguration(modelId)) throw new AgentNotConfiguredError();
@@ -518,22 +501,12 @@ export async function runAgent(opts: {
     hints: opts.hints,
   })}`;
   // A conversation (with history) uses `messages`; a one-shot run uses `prompt`.
-  // A photo always goes as a message part, next to the instruction.
-  const instructionMessage = opts.photo
-    ? {
-        role: "user" as const,
-        content: [
-          { type: "text" as const, text: opts.instruction },
-          { type: "image" as const, image: opts.photo, mediaType: "image/jpeg" },
-        ],
-      }
-    : { role: "user" as const, content: opts.instruction };
   const messagesInput =
-    (opts.history && opts.history.length > 0) || opts.photo
+    opts.history && opts.history.length > 0
       ? {
           messages: [
-            ...(opts.history ?? []).map((m) => ({ role: m.role, content: m.content })),
-            instructionMessage,
+            ...opts.history.map((m) => ({ role: m.role, content: m.content })),
+            { role: "user" as const, content: opts.instruction },
           ],
         }
       : { prompt: opts.instruction };

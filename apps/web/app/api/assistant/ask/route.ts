@@ -5,11 +5,7 @@ import { appRouter } from "@/server/routers/_app";
 import { createTRPCContext } from "@/server/trpc";
 import { readJsonRequestBody } from "@/lib/request-json";
 import { isSameOriginRequest } from "@/lib/request-origin";
-import {
-  AGENT_INSTRUCTION_MAX_LENGTH,
-  AGENT_PHOTO_MAX_BASE64,
-  isBase64Jpeg,
-} from "@/lib/agent/policy";
+import { AGENT_INSTRUCTION_MAX_LENGTH } from "@/lib/agent/policy";
 import { spokenAnswer } from "@/lib/agent/spoken";
 import { WRITES_DISABLED_ERROR } from "@/lib/agent/runner";
 import { lastLookedUpPoint } from "@/lib/agent/acupuncture-tools";
@@ -34,8 +30,6 @@ export const maxDuration = 60;
 /** Native clients send this; a browser form cannot set a custom header. */
 const ASSISTANT_CLIENT_HEADER = "x-openvpm-client";
 
-const ASK_BODY_MAX_BYTES = AGENT_PHOTO_MAX_BASE64 + 64 * 1024;
-
 const NO_STORE = { "Cache-Control": "private, no-store, max-age=0" };
 const body = z.object({
   question: z.string().trim().min(1).max(AGENT_INSTRUCTION_MAX_LENGTH),
@@ -49,15 +43,6 @@ const body = z.object({
       patientId: z.string().guid().optional(),
       appointmentId: z.string().guid().optional(),
     })
-    .optional(),
-  /**
-   * A JPEG photo (base64) from the glasses' camera of what the clinician is
-   * looking at ("look at this dog"), for the assistant to see.
-   */
-  photo: z
-    .string()
-    .max(AGENT_PHOTO_MAX_BASE64)
-    .refine(isBase64Jpeg)
     .optional(),
   /** The client can ask aloud for approval before a change is saved. */
   confirm: z.boolean().optional(),
@@ -106,8 +91,7 @@ export async function POST(req: NextRequest) {
   if (!req.headers.get(ASSISTANT_CLIENT_HEADER) || !isSameOriginRequest(req)) {
     return reply("This request isn't allowed.", 403);
   }
-  // Room for one glasses photo; everything else is a few KB.
-  const parsed = await readJsonRequestBody(req, ASK_BODY_MAX_BYTES);
+  const parsed = await readJsonRequestBody(req);
   const input = parsed.ok ? body.safeParse(parsed.data) : null;
   if (!input?.success) return reply("I didn't catch a question.", 400);
 
@@ -126,7 +110,6 @@ export async function POST(req: NextRequest) {
       voiceApproval: confirm,
       history: approved ? input.data.history : undefined,
       context: input.data.context,
-      photo: input.data.photo,
     });
     const needsApproval =
       confirm &&
