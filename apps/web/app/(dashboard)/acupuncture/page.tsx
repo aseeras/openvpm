@@ -170,7 +170,7 @@ function MapTab({
   const [query, setQuery] = useState("");
   const [channel, setChannel] = useState<ChannelId | "all">("all");
   const [showLabels, setShowLabels] = useState(false);
-  const [showLandmarks, setShowLandmarks] = useState(true);
+  const [showLandmarks, setShowLandmarks] = useState(false);
 
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -238,7 +238,7 @@ function MapTab({
           </label>
           <label className="flex items-center gap-1.5">
             <Checkbox checked={showLandmarks} onChange={(e) => setShowLandmarks(e.target.checked)} />
-            Show bones and landmarks
+            Show skeleton and landmarks
           </label>
           <span className="flex items-center gap-1.5">
             <svg width="16" height="16" aria-hidden>

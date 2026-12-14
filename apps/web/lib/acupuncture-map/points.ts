@@ -8,8 +8,10 @@
  * named. Points without a cited location are drawn with a dashed ring and
  * labelled "not yet checked against a cited source".
  *
- * Map coordinates are for a schematic dog drawn in a 1000 x 600 box and are
- * an orientation aid only. The written location is what counts.
+ * Map coordinates are for the dog drawn in components/acupuncture/dog-anatomy.tsx
+ * (a 1000 x 600 box per view), placed against the bones and joints shown in
+ * its skeleton layer. They are an orientation aid only: the written location
+ * is what counts.
  */
 
 import { ACUPOINTS, normalizePointCode, type Acupoint } from "@/lib/holistic/tcm-reference";
@@ -112,10 +114,13 @@ function point(code: string, input: PointInput): MapPoint {
 }
 
 // Dorsal-view spine geometry (dog seen from above, head on the left).
-const T = (n: number) => 280 + (n - 1) * 27; // thoracic spinous processes T1-T13
-const L = (n: number) => 630 + (n - 1) * 33; // lumbar L1-L7
-const S1 = 852;
-const CUN = 22; // pixels per cun on the back view (schematic)
+// Drawn at 1.25 times the side view's scale, so the head, neck and back keep
+// their real proportions.
+const T = (n: number) => 422 + (n - 1) * 20; // thoracic spinous processes T1-T13
+const L = (n: number) => 682 + (n - 1) * 24; // lumbar L1-L7
+const S1 = 846;
+const TAIL_BASE = 896;
+const CUN = 24; // pixels per cun on the back view
 const BL_Y = 300 - 1.5 * CUN;
 const lat = (x: number, y: number): MapMark => ({ view: "lateral", x, y });
 const med = (x: number, y: number): MapMark => ({ view: "medial", x, y });
@@ -141,6 +146,15 @@ export function spinalSpanX(from: string, to: string): [number, number] | undefi
   return [Math.min(...xs) - 6, Math.max(...xs) + 6];
 }
 
+/** Back-view spine geometry, shared with the drawing. */
+export const DORSAL_SPINE = {
+  thoracic: Array.from({ length: 13 }, (_, i) => T(i + 1)),
+  lumbar: Array.from({ length: 7 }, (_, i) => L(i + 1)),
+  s1: S1,
+  tailBase: TAIL_BASE,
+  blY: BL_Y,
+};
+
 export const SPINE_LANDMARKS: ReadonlyArray<{ label: string; x: number }> = [
   { label: "C7-T1", x: T(1) },
   { label: "T7", x: T(7) },
@@ -156,7 +170,7 @@ export const MAP_POINTS: readonly MapPoint[] = [
       "Depression on the dorsal midline of the head, on a line drawn from the tips of the ears level with the center of the ear canals (where the interparietal bone meets the parietal bones). Harder to feel in round-headed dogs.",
     locationSource: "littlefield2019",
     depth: { text: "0.5 cun, perpendicular or oblique", source: "jia2023" },
-    marks: [lat(228, 124), dor(150, 300)],
+    marks: [lat(226, 128), dor(195, 300)],
   }),
   point("GV-17", {
     name: "Nao Hu",
@@ -164,23 +178,23 @@ export const MAP_POINTS: readonly MapPoint[] = [
     locationSource: "jia2023",
     depth: { text: "0.5 cun, perpendicular or oblique", source: "jia2023" },
     actions: "Crossing point of the Governing Vessel and Bladder channels; used with GV-20 in older dogs",
-    marks: [lat(252, 128), dor(168, 300)],
+    marks: [lat(241, 126), dor(214, 300)],
   }),
-  point("Da-feng-men", { marks: [lat(266, 134), dor(186, 300)] }),
-  point("Yin-tang", { marks: [lat(152, 143), dor(94, 300)] }),
+  point("Da-feng-men", { marks: [lat(254, 131), dor(231, 300)] }),
+  point("Yin-tang", { marks: [lat(172, 146), dor(126, 300)] }),
   point("GV-26", {
     location: "In the philtrum at the level of the ventral limits of the nares.",
     locationSource: "littlefield2019",
     depth: { text: "0.3 cun", source: "littlefield2019" },
-    marks: [lat(72, 196)],
+    marks: [lat(93, 211)],
   }),
-  point("LI-20", { marks: [lat(94, 178)] }),
+  point("LI-20", { marks: [lat(101, 191)] }),
   point("ST-6", {
     name: "Jia Che",
     location: "Depression in the middle of the masseter muscle, just cranial to the angle of the mandible.",
     locationSource: "littlefield2020",
     actions: "Dental and mandibular pain, facial paralysis, head shaking",
-    marks: [lat(198, 212)],
+    marks: [lat(226, 211)],
   }),
   point("Nao-shu", {
     name: "Nao Shu",
@@ -188,59 +202,59 @@ export const MAP_POINTS: readonly MapPoint[] = [
       "Over the temporalis muscle, about a third of the way from the base of the vertical ear canal to the lateral canthus of the eye.",
     locationSource: "littlefield2019",
     actions: "Brain association point; seizures and Shen disturbances",
-    marks: [lat(220, 162)],
+    marks: [lat(236, 166)],
   }),
   point("An-shen", {
     location:
       "Midway between the dorsal and ventral borders of the ear base, in the large depression half-way between GB-20 and TH-17.",
     locationSource: "littlefield2019",
-    marks: [lat(270, 174), dor(180, 300 - 46)],
+    marks: [lat(268, 180), dor(252, 300 - 34)],
   }),
   point("TH-17", {
     location:
       "Ventral to the ear, in the depression between the mandible and cranial to the mastoid process of the temporal bone.",
     locationSource: "littlefield2020",
-    marks: [lat(258, 198)],
+    marks: [lat(256, 200)],
   }),
   point("GB-20", {
     location:
       "Depression between the occipital protuberance and the cranial edge of the wing of the atlas, one on each side.",
     locationSource: "jia2023",
     depth: { text: "0.5 cun, perpendicular", source: "jia2023" },
-    marks: [lat(292, 160), dor(205, 300 - 28)],
+    marks: [lat(281, 158), dor(266, 300 - 24)],
   }),
-  point("Er-jian", { marks: [lat(283, 66)] }),
+  point("Er-jian", { marks: [lat(268, 64)] }),
 
   // ---- Neck and shoulder ----------------------------------------------
-  point("BL-10", { marks: [lat(306, 168), dor(222, 300 - 22)] }),
+  point("BL-10", { marks: [lat(296, 160), dor(284, 300 - 17)] }),
   point("Jing-jia-ji", {
     series: true,
     marks: [
-      lat(312, 186), lat(328, 196), lat(344, 205), lat(360, 214), lat(374, 222),
-      dor(222, 300 - 40), dor(238, 300 - 42), dor(254, 300 - 44), dor(270, 300 - 46),
+      lat(300, 179), lat(318, 190), lat(337, 201), lat(355, 212), lat(373, 223),
+      dor(300, 300 - 38), dor(326, 300 - 40), dor(352, 300 - 42), dor(378, 300 - 46),
     ],
   }),
-  point("GV-14", { marks: [lat(392, 203), dor(T(1) - 13, 300)] }),
-  point("GB-21", { marks: [lat(378, 240), dor(292, 300 - 78)] }),
-  point("LI-15", { marks: [lat(336, 284)] }),
-  point("SI-9", { marks: [lat(386, 318)] }),
+  point("GV-14", { marks: [lat(404, 199), dor(T(1) - 10, 300)] }),
+  point("GB-21", { marks: [lat(368, 243), dor(398, 300 - 64)] }),
+  point("LI-15", { marks: [lat(338, 293)] }),
+  point("SI-9", { marks: [lat(392, 320)] }),
 
   // ---- Thoracic limb ----------------------------------------------------
   point("LI-11", {
     location:
       "Lateral end of the cubital crease, half way between the biceps tendon and the lateral epicondyle of the humerus, with the elbow flexed.",
     locationSource: "cadaverPlacement2017",
-    marks: [lat(366, 402)],
+    marks: [lat(383, 399)],
   }),
   point("LI-10", {
     location:
       "2 cun distal to LI-11 (about 1/6 of the distance from elbow to carpus), between the extensor carpi radialis and the common digital extensor muscles.",
     locationSource: "cadaverPlacement2017",
-    marks: [lat(369, 421)],
+    marks: [lat(386, 417)],
   }),
-  point("TH-5", { marks: [lat(377, 484)] }),
-  point("HT-7", { marks: [lat(391, 500)] }),
-  point("SI-3", { marks: [lat(361, 536)] }),
+  point("TH-5", { marks: [lat(398, 487)] }),
+  point("HT-7", { marks: [lat(410, 503)] }),
+  point("SI-3", { marks: [lat(398, 546)] }),
   point("PC-6", {
     location:
       "3 cun proximal to the transverse crease of the carpus, in the groove between the flexor carpi radialis and superficial digital flexor muscles, in the interosseous space.",
@@ -263,7 +277,7 @@ export const MAP_POINTS: readonly MapPoint[] = [
       .concat([dor((T(13) + L(1)) / 2, 300)])
       .concat([1, 2, 3, 4, 5, 6].map((n) => dor((L(n) + L(n + 1)) / 2, 300))),
   }),
-  point("GV-4", { marks: [lat(645, 194), dor((L(2) + L(3)) / 2, 300)] }),
+  point("GV-4", { marks: [lat(645, 210), dor((L(2) + L(3)) / 2, 300)] }),
   point("Hua-tuo-jia-ji", {
     location: "0.5 cun lateral to the Governing Vessel point at the same level, T1 through L7.",
     locationSource: "jia2023",
@@ -295,7 +309,7 @@ export const MAP_POINTS: readonly MapPoint[] = [
     location: "On the dorsal midline between L7 and S1 (lumbosacral space).",
     locationSource: "jia2023",
     depth: { text: "0.5 cun, perpendicular", source: "jia2023" },
-    marks: [lat(752, 203), dor((L(7) + S1) / 2, 300)],
+    marks: [lat(738, 217), dor((L(7) + S1) / 2, 300)],
   }),
   point("Shen-shu", { marks: [dor((L(7) + S1) / 2, BL_Y - 4)] }),
   point("Shen-peng", { marks: [dor((L(7) + S1) / 2 - 1.5 * CUN, BL_Y - 4)] }),
@@ -315,24 +329,24 @@ export const MAP_POINTS: readonly MapPoint[] = [
     locationSource: "jia2023",
     depth: { text: "1.0 cun, perpendicular", source: "jia2023" },
     actions: "Urinary and fecal dysfunction, tail paralysis",
-    marks: [lat(806, 232), dor(912, 300 - 0.8 * CUN)],
+    marks: [lat(791, 247), dor(TAIL_BASE + 4, 300 - 0.8 * CUN)],
   }),
   point("GV-1", {
     location: "In the depression between the anus and the tail base.",
     locationSource: "jia2023",
     depth: { text: "0.5-1.0 cun, perpendicular", source: "jia2023" },
-    marks: [lat(812, 250)],
+    marks: [lat(803, 263)],
   }),
   point("Wei-jian", {
     location: "At the tip of the tail.",
     locationSource: "jia2023",
     depth: { text: "0.1-0.3 cun, perpendicular", source: "jia2023" },
-    marks: [lat(905, 166), dor(978, 300)],
+    marks: [lat(867, 397), dor(986, 300)],
   }),
 
   // ---- Trunk ------------------------------------------------------------
-  point("LIV-13", { marks: [lat(585, 342), ven(598, 300 - 80)] }),
-  point("LIV-14", { marks: [lat(496, 395), ven(505, 300 - 66)] }),
+  point("LIV-13", { marks: [lat(551, 346), ven(598, 300 - 80)] }),
+  point("LIV-14", { marks: [lat(470, 392), ven(505, 300 - 66)] }),
   point("KID-27", { marks: [ven(412, 300 - 24)] }),
   point("CV-17", { marks: [ven(462, 300)] }),
   point("CV-12", { marks: [ven(596, 300)] }),
@@ -341,48 +355,48 @@ export const MAP_POINTS: readonly MapPoint[] = [
   point("CV-4", { marks: [ven(682, 300)] }),
 
   // ---- Pelvic limb ------------------------------------------------------
-  point("GB-29", { marks: [lat(718, 262)] }),
+  point("GB-29", { marks: [lat(721, 280)] }),
   point("GB-30", {
     location: "In a depression midway between the greater trochanter and the tuber ischii.",
     locationSource: "cadaverPlacement2017",
-    marks: [lat(768, 276)],
+    marks: [lat(764, 289)],
   }),
-  point("BL-54", { marks: [lat(774, 256)] }),
+  point("BL-54", { marks: [lat(769, 271)] }),
   point("BL-40", {
     location: "In the center of the popliteal crease.",
     locationSource: "jia2023",
     depth: { text: "1-1.5 cun, perpendicular", source: "jia2023" },
-    marks: [lat(722, 398)],
+    marks: [lat(724, 405)],
   }),
-  point("ST-35", { marks: [lat(687, 410)] }),
-  point("GB-34", { marks: [lat(698, 423)] }),
+  point("ST-35", { marks: [lat(689, 404)] }),
+  point("GB-34", { marks: [lat(705, 418)] }),
   point("ST-36", {
     location: "Between the lateral aspect of the tibia and the fibula, at the height of the upper quarter of the leg.",
     locationSource: "jia2023",
     depth: { text: "0.5-1.0 cun, perpendicular", source: "jia2023" },
-    marks: [lat(713, 431)],
+    marks: [lat(712, 428)],
   }),
-  point("ST-37", { marks: [lat(726, 447)] }),
-  point("ST-40", { marks: [lat(741, 444)] }),
-  point("GB-39", { marks: [lat(756, 462)] }),
+  point("ST-37", { marks: [lat(744, 450)] }),
+  point("ST-40", { marks: [lat(754, 434)] }),
+  point("GB-39", { marks: [lat(766, 459)] }),
   point("BL-60", {
     location: "Lateral aspect, in the depression between the lateral malleolus of the fibula and the calcaneus.",
     locationSource: "jia2023",
     depth: { text: "0.5 cun, perpendicular", source: "jia2023" },
-    marks: [lat(786, 474)],
+    marks: [lat(788, 467)],
   }),
-  point("BL-62", { marks: [lat(778, 492)] }),
-  point("LIV-3", { marks: [lat(757, 516)] }),
-  point("ST-44", { marks: [lat(749, 553)] }),
-  point("BL-67", { marks: [lat(779, 556)] }),
+  point("BL-62", { marks: [lat(780, 483)] }),
+  point("LIV-3", { marks: [lat(771, 506)] }),
+  point("ST-44", { marks: [lat(750, 553)] }),
+  point("BL-67", { marks: [lat(793, 559)] }),
   point("Liu-feng", {
     location: "At the skin fold between the digits, three on each pelvic limb.",
     locationSource: "jia2023",
     depth: { text: "0.5 cun, oblique toward the sole", source: "jia2023" },
     series: true,
-    marks: [lat(742, 559), lat(752, 561), lat(762, 561)],
+    marks: [lat(758, 562), lat(768, 563), lat(778, 563)],
   }),
-  point("SP-10", { marks: [med(676, 236)] }),
+  point("SP-10", { marks: [med(678, 222)] }),
   point("SP-9", { marks: [med(697, 282)] }),
   point("SP-6", { marks: [med(737, 375)] }),
   point("KID-7", { marks: [med(753, 388)] }),
