@@ -76,15 +76,30 @@ enum ClinicAssistant {
     }
 
     /// The clinic site's cookies from the app's web view, which hold the
-    /// staff member's sign-in.
+    /// staff member's sign-in. Kept from the last read, because with the
+    /// phone locked the web view's cookie store may not answer.
+    @MainActor private static var lastCookies: [HTTPCookie] = []
+
+    @MainActor
+    static func refreshSignInCookies() async {
+        _ = await signInCookies()
+    }
+
     @MainActor
     private static func signInCookies() async -> [HTTPCookie] {
-        let all = await WKWebsiteDataStore.default().httpCookieStore.allCookies()
+        let read = await withTimeout(3) { await WKWebsiteDataStore.default().httpCookieStore.allCookies() }
+        guard let all = read else {
+            GlassesLog.add("cookies: store didn't answer, using saved sign-in")
+            return lastCookies
+        }
         let host = baseURL.host ?? ""
-        return all.filter { cookie in
+        let mine = all.filter { cookie in
             let domain = cookie.domain.hasPrefix(".") ? String(cookie.domain.dropFirst()) : cookie.domain
             return host == domain || host.hasSuffix("." + domain)
         }
+        if mine.isEmpty { return lastCookies }
+        lastCookies = mine
+        return mine
     }
 }
 
