@@ -292,8 +292,14 @@ final class GlassesMode {
     private func answer(_ command: GlassesCommand) async -> String {
         switch command {
         case .photo:
-            return await runPageAction?("photo")
-                ?? "Open ZenPaws on the phone to take a photo."
+            // With the phone unlocked the page takes it (some pages put the
+            // photo somewhere better than the chart). Locked, the page can't
+            // run, so the app takes and saves it itself.
+            if UIApplication.shared.applicationState == .active {
+                return await runPageAction?("photo")
+                    ?? "Open ZenPaws on the phone to take a photo."
+            }
+            return await photoWithPhoneLocked()
         case .recordStart:
             return await runPageAction?("recordStart")
                 ?? "Open the visit in ZenPaws on the phone to record it."
@@ -314,6 +320,23 @@ final class GlassesMode {
         case .turnOff:
             return "ZenPaws is off."
         }
+    }
+
+    private func photoWithPhoneLocked() async -> String {
+        guard let patientId = pageContext?()["patientId"] else {
+            return "Open the patient in ZenPaws before locking the phone, then take the photo."
+        }
+        let jpeg: Data
+        do {
+            jpeg = try await GlassesCamera.shared.takePhoto()
+        } catch let failure as GlassesFailure {
+            GlassesLog.add("photo: \(failure.message)")
+            return failure.message
+        } catch {
+            GlassesLog.add("photo: \(MetaGlasses.describe(error))")
+            return "The glasses didn't take a photo. Try again."
+        }
+        return await ClinicAssistant.uploadClinicalPhoto(jpeg, patientId: patientId)
     }
 
     /// The assistant wants to save something: read out what, and save it
@@ -529,10 +552,12 @@ final class GlassesSpeech: NSObject, AVSpeechSynthesizerDelegate {
     private let synthesizer = AVSpeechSynthesizer()
     /// Who is waiting for which utterance to finish.
     private var speaking: [ObjectIdentifier: CheckedContinuation<Void, Never>] = [:]
-    private var engine: AVAudioEngine?
     private var finishListening: (@MainActor () -> Void)?
     /// Keeps the app running with the phone locked while glasses mode is on.
     private let keepAwake = KeepAwake()
+    /// The microphone runs for as long as glasses mode is on: iOS doesn't let
+    /// an app start recording while the phone is locked, only keep going.
+    private let microphone = GlassesMicrophone()
 
     /// Silence after speech that ends a request.
     private static let silenceSeconds = 1.5
@@ -573,10 +598,14 @@ final class GlassesSpeech: NSObject, AVSpeechSynthesizerDelegate {
         } catch {
             throw GlassesFailure(message: "Couldn't use the glasses' audio. Check they're connected to the phone over Bluetooth.")
         }
+        if !microphone.start() {
+            throw GlassesFailure(message: "Couldn't start the microphone. Check the glasses are connected to the phone, then try again.")
+        }
     }
 
     /// Lets other apps' audio return to normal.
     func finish() {
+        microphone.stop()
         keepAwake.stop()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
@@ -626,7 +655,10 @@ final class GlassesSpeech: NSObject, AVSpeechSynthesizerDelegate {
     /// Listens for one request and returns what was said, or nil.
     func transcribeOnce() async -> String? {
         guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US")),
-              recognizer.isAvailable else { return nil }
+              recognizer.isAvailable else {
+            GlassesLog.add("listen: speech recognition not available")
+            return nil
+        }
         if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
 
         let request = SFSpeechAudioBufferRecognitionRequest()
@@ -636,23 +668,16 @@ final class GlassesSpeech: NSObject, AVSpeechSynthesizerDelegate {
             request.requiresOnDeviceRecognition = true
         }
 
-        let engine = AVAudioEngine()
-        let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0 else { return nil }
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
-            request.append(buffer)
-        }
-        engine.prepare()
-        do {
-            try engine.start()
-        } catch {
-            input.removeTap(onBus: 0)
+        // Normally already running; this only helps if it stopped (a call,
+        // a route change) and the phone is unlocked.
+        guard microphone.start() else {
+            GlassesLog.add("listen: microphone not running")
             return nil
         }
-        self.engine = engine
+        microphone.feed(to: request)
 
-        let listening = Listening(engine: engine, request: request)
+        let mic = microphone
+        let listening = Listening(request: request, stopFeeding: { mic.feed(to: nil) })
         finishListening = { listening.finish() }
         defer { finishListening = nil }
         let heard: String? = await withCheckedContinuation { continuation in
@@ -665,13 +690,13 @@ final class GlassesSpeech: NSObject, AVSpeechSynthesizerDelegate {
                 let text = result?.bestTranscription.formattedString
                 let isFinal = result?.isFinal ?? false
                 let failed = error != nil
+                if let error { Task { @MainActor in GlassesLog.add("listen: \(error.localizedDescription)") } }
                 Task { @MainActor in
                     if let text, !text.isEmpty { listening.heard(text, silence: Self.silenceSeconds) }
                     if isFinal || failed { listening.finish() }
                 }
             }
         }
-        self.engine = nil
         return heard
     }
 }
@@ -680,17 +705,17 @@ final class GlassesSpeech: NSObject, AVSpeechSynthesizerDelegate {
 /// is said, or at the length limit, whichever comes first.
 @MainActor
 private final class Listening {
-    private let engine: AVAudioEngine
     private let request: SFSpeechAudioBufferRecognitionRequest
+    private let stopFeeding: @MainActor () -> Void
     var task: SFSpeechRecognitionTask?
     private var continuation: CheckedContinuation<String?, Never>?
     private var latest: String?
     private var silenceTimer: Timer?
     private var deadline: Timer?
 
-    init(engine: AVAudioEngine, request: SFSpeechAudioBufferRecognitionRequest) {
-        self.engine = engine
+    init(request: SFSpeechAudioBufferRecognitionRequest, stopFeeding: @escaping @MainActor () -> Void) {
         self.request = request
+        self.stopFeeding = stopFeeding
     }
 
     func begin(continuation: CheckedContinuation<String?, Never>, waitForSpeech: TimeInterval, maxSeconds: TimeInterval) {
@@ -712,8 +737,7 @@ private final class Listening {
         self.continuation = nil
         silenceTimer?.invalidate()
         deadline?.invalidate()
-        engine.stop()
-        engine.inputNode.removeTap(onBus: 0)
+        stopFeeding()
         request.endAudio()
         task?.cancel()
         task = nil
@@ -813,5 +837,92 @@ final class KeepAwake {
         data.append(contentsOf: Array("data".utf8)); add(bytes)
         data.append(Data(count: samples * 2))
         return data
+    }
+}
+
+/// The microphone for glasses mode. It starts while the phone is unlocked
+/// (when glasses mode turns on) and keeps running, and each request is fed
+/// only while the vet is being listened to. iOS won't start recording in
+/// the background, so stopping between requests would break listening with
+/// the phone locked.
+@MainActor
+final class GlassesMicrophone {
+    private var engine: AVAudioEngine?
+    private let sink = RequestSink()
+    private var observer: NSObjectProtocol?
+
+    /// Starts the microphone if it isn't running. False if it can't.
+    func start() -> Bool {
+        if let engine, engine.isRunning { return true }
+        stopEngine()
+        let engine = AVAudioEngine()
+        let input = engine.inputNode
+        let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0 else {
+            GlassesLog.add("microphone: no input")
+            return false
+        }
+        let sink = self.sink
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+            sink.append(buffer)
+        }
+        engine.prepare()
+        do {
+            try engine.start()
+        } catch {
+            input.removeTap(onBus: 0)
+            GlassesLog.add("microphone: \(error.localizedDescription)")
+            return false
+        }
+        self.engine = engine
+        if observer == nil {
+            // The audio route changed (glasses reconnected): the engine
+            // stops, so start it again with the new input.
+            observer = NotificationCenter.default.addObserver(
+                forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.engine != nil else { return }
+                    self.stopEngine()
+                    GlassesLog.add("microphone: route changed, restarting \(self.start() ? "ok" : "failed")")
+                }
+            }
+        }
+        GlassesLog.add("microphone: on")
+        return true
+    }
+
+    func feed(to request: SFSpeechAudioBufferRecognitionRequest?) {
+        sink.set(request)
+    }
+
+    func stop() {
+        sink.set(nil)
+        stopEngine()
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        observer = nil
+    }
+
+    private func stopEngine() {
+        guard let engine else { return }
+        engine.stop()
+        engine.inputNode.removeTap(onBus: 0)
+        self.engine = nil
+    }
+}
+
+/// Where the microphone's audio goes right now; written on the main actor,
+/// read on the audio thread.
+final class RequestSink: @unchecked Sendable {
+    private let lock = NSLock()
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+
+    func set(_ request: SFSpeechAudioBufferRecognitionRequest?) {
+        lock.lock(); self.request = request; lock.unlock()
+    }
+
+    func append(_ buffer: AVAudioPCMBuffer) {
+        lock.lock(); let request = self.request; lock.unlock()
+        request?.append(buffer)
     }
 }

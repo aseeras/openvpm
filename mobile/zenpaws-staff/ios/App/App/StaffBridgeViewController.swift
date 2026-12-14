@@ -216,6 +216,16 @@ class StaffBridgeViewController: CAPBridgeViewController {
         }
     }
 
+    /// Shows a clinic file (a patient photo, a PDF) over the page; WebKit
+    /// loads it into the returned view.
+    func presentFileViewer(configuration: WKWebViewConfiguration) -> WKWebView {
+        let viewer = FileViewerController(configuration: configuration)
+        let navigation = UINavigationController(rootViewController: viewer)
+        navigation.modalPresentationStyle = .fullScreen
+        (presentedViewController ?? self).present(navigation, animated: true)
+        return viewer.webView
+    }
+
     /// Offer a downloaded file to save, print, AirDrop or send.
     func share(fileAt url: URL) {
         let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
@@ -233,6 +243,35 @@ class StaffBridgeViewController: CAPBridgeViewController {
 
 /// Sits in front of Capacitor's web view delegate: handles downloads and
 /// new-tab links, and passes everything else through unchanged.
+/// A photo or file from the clinic site, over the app, with a Done button.
+final class FileViewerController: UIViewController {
+    let webView: WKWebView
+
+    init(configuration: WKWebViewConfiguration) {
+        webView = WKWebView(frame: .zero, configuration: configuration)
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func loadView() {
+        webView.backgroundColor = .black
+        webView.isOpaque = false
+        view = webView
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        navigationItem.rightBarButtonItem = UIBarButtonItem(
+            barButtonSystemItem: .done, target: self, action: #selector(done)
+        )
+    }
+
+    @objc private func done() {
+        dismiss(animated: true)
+    }
+}
+
 final class StaffWebViewDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     private let capacitor: WebViewDelegationHandler
     private weak var controller: StaffBridgeViewController?
@@ -299,6 +338,11 @@ final class StaffWebViewDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, 
         // The clinic's own pages open here, where staff are signed in; other
         // sites open in Safari.
         if Self.isClinicSite(navigationAction.request.url) {
+            // Files (photos, PDFs) open in a viewer with a Done button;
+            // in the main view there'd be no way back to the page.
+            if navigationAction.request.url?.path.hasPrefix("/api/") == true, let controller {
+                return controller.presentFileViewer(configuration: configuration)
+            }
             webView.load(navigationAction.request)
             return nil
         }
