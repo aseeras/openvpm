@@ -292,8 +292,14 @@ final class GlassesMode {
     private func answer(_ command: GlassesCommand) async -> String {
         switch command {
         case .photo:
-            return await runPageAction?("photo")
-                ?? "Open ZenPaws on the phone to take a photo."
+            // With the phone unlocked the page takes it (some pages put the
+            // photo somewhere better than the chart). Locked, the page can't
+            // run, so the app takes and saves it itself.
+            if UIApplication.shared.applicationState == .active {
+                return await runPageAction?("photo")
+                    ?? "Open ZenPaws on the phone to take a photo."
+            }
+            return await photoWithPhoneLocked()
         case .recordStart:
             return await runPageAction?("recordStart")
                 ?? "Open the visit in ZenPaws on the phone to record it."
@@ -314,6 +320,23 @@ final class GlassesMode {
         case .turnOff:
             return "ZenPaws is off."
         }
+    }
+
+    private func photoWithPhoneLocked() async -> String {
+        guard let patientId = pageContext?()["patientId"] else {
+            return "Open the patient in ZenPaws before locking the phone, then take the photo."
+        }
+        let jpeg: Data
+        do {
+            jpeg = try await GlassesCamera.shared.takePhoto()
+        } catch let failure as GlassesFailure {
+            GlassesLog.add("photo: \(failure.message)")
+            return failure.message
+        } catch {
+            GlassesLog.add("photo: \(MetaGlasses.describe(error))")
+            return "The glasses didn't take a photo. Try again."
+        }
+        return await ClinicAssistant.uploadClinicalPhoto(jpeg, patientId: patientId)
     }
 
     /// The assistant wants to save something: read out what, and save it
