@@ -40,6 +40,11 @@ import {
   TCM_WORKUP_TEXT_MAX_LENGTH,
   TcmWorkupUnavailableError,
 } from "@/lib/holistic/tcm-workup";
+import {
+  readTonguePhoto,
+  TONGUE_READ_CONTEXT_MAX_LENGTH,
+  TongueReadUnavailableError,
+} from "@/lib/holistic/tongue-read";
 
 const modalityIds = MODALITIES.map((m) => m.id) as [Modality, ...Modality[]];
 
@@ -61,7 +66,142 @@ function optionalText(max: number) {
     .transform((value) => (value ? value : undefined));
 }
 
+async function requireAiAccess(db: Parameters<typeof readHostedAiAccess>[0], practiceId: string) {
+  if (!(await lockPracticeForExternalSideEffects(db, practiceId))) {
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message: RECOVERY_HOLD_BLOCK_MESSAGE,
+    });
+  }
+  const aiAccess = await readHostedAiAccess(db, practiceId);
+  if (!aiAccess) {
+    throw new TRPCError({ code: "NOT_FOUND", message: "Practice not found" });
+  }
+  if (!aiAccess.allowed) {
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: aiAccess.message ?? "OpenVPM AI is not available.",
+    });
+  }
+}
+
 export const holisticRouter = createRouter({
+  /**
+   * Read one tongue photo already on the patient's chart: describe colour,
+   * coat, shape, and moisture, suggest TCVM patterns with stated
+   * uncertainty, and flag photo problems. A draft only; nothing is saved.
+   */
+  readTongue: protectedProcedure
+    .use(requireRole("admin", "veterinarian"))
+    .use(requireFeature("agent"))
+    .input(
+      z.object({
+        patientId: z.string().guid(),
+        photoId: z.string().guid(),
+        note: optionalText(TONGUE_READ_CONTEXT_MAX_LENGTH),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const practiceId = ctx.practiceId;
+      const [patient] = await ctx.db
+        .select({
+          species: patients.species,
+          breed: patients.breed,
+          dob: patients.dob,
+        })
+        .from(patients)
+        .where(
+          and(
+            eq(patients.id, input.patientId),
+            eq(patients.practiceId, practiceId),
+            activePracticePredicate(practiceId),
+            isNull(patients.deletedAt),
+          ),
+        )
+        .limit(1);
+      if (!patient) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Patient not found" });
+      }
+
+      const limit = await rateLimit({
+        key: `tongue-read:${practiceId}:actor:${ctx.user.id}`,
+        limit: 10,
+        windowMs: 60_000,
+      });
+      if (!limit.success) {
+        throw new TRPCError({
+          code: "TOO_MANY_REQUESTS",
+          message: "Too many tongue readings at once. Wait a minute and try again.",
+        });
+      }
+
+      const [photo] = await ctx.db
+        .select({
+          fileName: files.fileName,
+          fileKey: files.fileKey,
+          mimeType: files.mimeType,
+        })
+        .from(files)
+        .where(
+          and(
+            eq(files.id, input.photoId),
+            eq(files.practiceId, practiceId),
+            eq(files.entityType, "patient"),
+            eq(files.entityId, input.patientId),
+            eq(files.category, PATIENT_PHOTO_CATEGORY),
+            like(files.mimeType, "image/%"),
+            eq(files.storageStatus, "available"),
+            isNull(files.deletedAt),
+          ),
+        )
+        .limit(1);
+      if (!photo) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "That photo is no longer on this patient's record.",
+        });
+      }
+      const mediaType = photo.mimeType ?? "";
+      if (!isAllowedImageUploadMimeType(mediaType)) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: `${photo.fileName} is not a JPEG, PNG, or WebP photo.`,
+        });
+      }
+      const object = await getObject(photo.fileKey, {
+        maxBytes: TCM_WORKUP_PHOTO_MAX_BYTES,
+      });
+      if (!object) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: `${photo.fileName} could not be read (it may be too large; retake it on this page).`,
+        });
+      }
+
+      await requireAiAccess(ctx.db, practiceId);
+
+      try {
+        const reading = await readTonguePhoto({
+          patient,
+          note: input.note,
+          photo: { data: object.body, mediaType },
+        });
+        await recordUsage({ practiceId, kind: "ai_run" });
+        return reading;
+      } catch (e) {
+        if (e instanceof AgentNotConfiguredError) {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: e.message });
+        }
+        if (e instanceof TongueReadUnavailableError) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: e.message });
+        }
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Could not read the tongue photo. Try again.",
+        });
+      }
+    }),
+
   /**
    * Draft a TCVM pattern diagnosis and integrative treatment plan from the
    * clinician's diagnosis, TCVM exam findings, chart context, and patient
@@ -292,22 +432,7 @@ export const holisticRouter = createRouter({
         }),
       );
 
-      if (!(await lockPracticeForExternalSideEffects(ctx.db, practiceId))) {
-        throw new TRPCError({
-          code: "PRECONDITION_FAILED",
-          message: RECOVERY_HOLD_BLOCK_MESSAGE,
-        });
-      }
-      const aiAccess = await readHostedAiAccess(ctx.db, practiceId);
-      if (!aiAccess) {
-        throw new TRPCError({ code: "NOT_FOUND", message: "Practice not found" });
-      }
-      if (!aiAccess.allowed) {
-        throw new TRPCError({
-          code: "FORBIDDEN",
-          message: aiAccess.message ?? "OpenVPM AI is not available.",
-        });
-      }
+      await requireAiAccess(ctx.db, practiceId);
 
       try {
         const workup = await draftTcmWorkup({

@@ -86,7 +86,7 @@ enum ClinicAssistant {
     }
 
     @MainActor
-    private static func signInCookies() async -> [HTTPCookie] {
+    static func signInCookies() async -> [HTTPCookie] {
         let read = await withTimeout(3) { await WKWebsiteDataStore.default().httpCookieStore.allCookies() }
         guard let all = read else {
             GlassesLog.add("cookies: store didn't answer, using saved sign-in")
@@ -100,6 +100,51 @@ enum ClinicAssistant {
         if mine.isEmpty { return lastCookies }
         lastCookies = mine
         return mine
+    }
+}
+
+@available(iOS 17.0, *)
+extension ClinicAssistant {
+    /// Saves a photo to a patient's chart as a clinical photo, the same as
+    /// the page's upload, straight from the app so it works with the phone
+    /// locked. Returns what to say.
+    @MainActor
+    static func uploadClinicalPhoto(_ jpeg: Data, patientId: String) async -> String {
+        let cookies = await signInCookies()
+        guard !cookies.isEmpty else { return "Open ZenPaws on the phone and sign in, then try again." }
+        let boundary = "zenpaws-\(UUID().uuidString)"
+        var body = Data()
+        func field(_ name: String, _ value: String) {
+            body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".utf8))
+        }
+        field("category", "patient-photos")
+        field("purpose", "clinical")
+        field("patientId", patientId)
+        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"glasses-photo.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n".utf8))
+        body.append(jpeg)
+        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+
+        var request = URLRequest(url: baseURL.appendingPathComponent("api/upload"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 60
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        request.setValue(UUID().uuidString, forHTTPHeaderField: "Idempotency-Key")
+        request.setValue(baseURL.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")),
+                         forHTTPHeaderField: "Origin")
+        for (name, value) in HTTPCookie.requestHeaderFields(with: cookies) {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
+        do {
+            let (data, response) = try await URLSession.shared.upload(for: request, from: body)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if (200..<300).contains(status) { return "Photo saved to the chart." }
+            let error = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
+            GlassesLog.add("photo upload \(status): \(error ?? "no message")")
+            return "The photo didn't save. Check the phone."
+        } catch {
+            GlassesLog.add("photo upload: \(error.localizedDescription)")
+            return "The photo didn't save. Check the connection and try again."
+        }
     }
 }
 

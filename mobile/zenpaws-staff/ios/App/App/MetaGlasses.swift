@@ -423,15 +423,25 @@ final class GlassesCamera {
         busy = true
         defer { busy = false }
 
+        let started = Date()
+        func mark(_ step: String) {
+            GlassesLog.add(String(format: "photo: %@ at %.1fs", step, Date().timeIntervalSince(started)))
+        }
         let wearables = Wearables.shared
         try await GlassesSession.ensureRegistered(wearables)
-        try await ensureCameraAllowed(wearables)
+        if !cameraAllowed {
+            try await ensureCameraAllowed(wearables)
+            cameraAllowed = true
+        }
+        mark("allowed")
 
         let session = try await GlassesSession.shared.acquire(.camera)
         defer { GlassesSession.shared.release(.camera) }
+        mark("connected")
 
         let camera = try attachedCamera(on: session)
-        let imageData = try await Self.capture(with: camera.photo)
+        let imageData = try await Self.capture(with: camera.photo, mark: mark)
+        mark("received \(imageData.count / 1024) KB")
         return Self.shrunkJPEG(imageData) ?? imageData
     }
 
@@ -439,6 +449,8 @@ final class GlassesCamera {
     /// mode keeps the connection open, so later photos reuse it, and stops
     /// with the connection.
     private var cachedCamera: Camera?
+    /// Camera access checked once per launch; asking Meta AI each time is slow.
+    private var cameraAllowed = false
     private weak var cameraSession: DeviceSession?
 
     private func attachedCamera(on session: DeviceSession) throws -> Camera {
@@ -470,7 +482,7 @@ final class GlassesCamera {
 
     /// Starts the camera's photo mode, takes one full-size photo when it is
     /// ready, and waits for it to arrive from the glasses.
-    private static func capture(with photo: Photo) async throws -> Data {
+    private static func capture(with photo: Photo, mark: @escaping @MainActor (String) -> Void) async throws -> Data {
         let tokens = ListenerTokenBag()
         defer {
             tokens.clear()
@@ -480,7 +492,10 @@ final class GlassesCamera {
             let once = Once(continuation)
             photo.statePublisher.listen { state in
                 if case .started = state, once.markShutter() {
-                    photo.capturePhoto(resolution: .full, quality: .high)
+                    Task { @MainActor in mark("camera ready") }
+                    // Large is plenty for the chart (it's shrunk to 2048 px
+                    // anyway) and much quicker to send than full size.
+                    photo.capturePhoto(resolution: .large, quality: .high)
                 }
             }.store(in: tokens)
             photo.photoDataPublisher.listen { capture in

@@ -40,6 +40,7 @@ import {
   glassesAvailable,
 } from "@/lib/glasses/native-glasses";
 import { useGlassesAction } from "@/lib/glasses/page-actions";
+import { TongueReader } from "@/components/holistic/tongue-reader";
 
 const MODALITY_STORAGE_KEY = "openvpm.holistic.modalities";
 const PHOTO_MAX_EDGE_PX = 1600;
@@ -124,8 +125,20 @@ export default function HolisticWorkupPage() {
     setHasGlasses(glassesAvailable());
   }, []);
 
-  // In glasses mode, the capture button adds the photo to this workup.
-  useGlassesAction("photo", () => takeGlassesPhoto(), allowed);
+  // When on, a glasses photo is read as a tongue photo as soon as it saves.
+  const [glassesReadsTongue, setGlassesReadsTongue] = useState(false);
+  const [tongueReadRequest, setTongueReadRequest] = useState<{
+    photoId: string;
+    nonce: number;
+  } | null>(null);
+
+  // In glasses mode, the capture button adds the photo to this workup (and
+  // reads it as a tongue photo when that switch is on).
+  useGlassesAction(
+    "photo",
+    () => takeGlassesPhoto(glassesReadsTongue ? "tongue" : "workup"),
+    allowed,
+  );
 
   const draft = trpc.holistic.draftWorkup.useMutation({
     onError: (err) => toast.error(err.message),
@@ -162,9 +175,9 @@ export default function HolisticWorkupPage() {
     await uploadPhotos(chosen);
   }
 
-  /** Returns whether every photo was saved. */
-  async function uploadPhotos(chosen: File[]): Promise<boolean> {
-    if (chosen.length === 0) return false;
+  /** Returns the ids of the saved photos, or null when one failed. */
+  async function uploadPhotos(chosen: File[]): Promise<string[] | null> {
+    if (chosen.length === 0) return null;
     setUploading(true);
     try {
       for (const original of chosen) {
@@ -195,17 +208,28 @@ export default function HolisticWorkupPage() {
         [...current, ...added].slice(0, TCM_WORKUP_MAX_PHOTOS),
       );
       toast.success(chosen.length === 1 ? "Photo added" : "Photos added");
-      return true;
+      return added;
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Upload failed");
-      return false;
+      return null;
     } finally {
       setUploading(false);
     }
   }
 
+  /** Save a tongue photo, add it to the workup, and read it right away. */
+  async function addTonguePhoto(file: File): Promise<boolean> {
+    const added = await uploadPhotos([file]);
+    const photoId = added?.[0];
+    if (!photoId) return false;
+    setTongueReadRequest({ photoId, nonce: Date.now() });
+    return true;
+  }
+
   /** Returns what the glasses say back. */
-  async function takeGlassesPhoto(): Promise<string> {
+  async function takeGlassesPhoto(
+    use: "workup" | "tongue" = "workup",
+  ): Promise<string> {
     if (glassesBusyRef.current) return "Still saving the last photo.";
     glassesBusyRef.current = true;
     setGlassesBusy(true);
@@ -215,6 +239,12 @@ export default function HolisticWorkupPage() {
       if (result.status === "error") {
         toast.error(result.message);
         return result.message;
+      }
+      if (use === "tongue") {
+        // The reading takes a few seconds; it shows on the phone.
+        return (await addTonguePhoto(result.file))
+          ? "Tongue photo saved. Reading it now; see the phone."
+          : "The photo didn't save. Check the phone.";
       }
       return (await uploadPhotos([result.file]))
         ? "Photo added to the workup."
@@ -331,10 +361,11 @@ export default function HolisticWorkupPage() {
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block space-y-1">
               <span className="text-sm font-medium">Tongue</span>
-              <Input
+              <Textarea
                 value={tongue}
                 onChange={(e) => setTongue(e.target.value)}
                 placeholder="e.g. Pale, wet, slightly swollen"
+                rows={2}
                 maxLength={500}
               />
             </label>
@@ -348,6 +379,29 @@ export default function HolisticWorkupPage() {
               />
             </label>
           </div>
+          <TongueReader
+            patientId={patientId}
+            photos={photoList}
+            uploading={uploading}
+            hasGlasses={hasGlasses}
+            glassesBusy={glassesBusy}
+            glassesReadsTongue={glassesReadsTongue}
+            onGlassesReadsTongueChange={setGlassesReadsTongue}
+            readRequest={tongueReadRequest}
+            onTakePhoto={(file) => void addTonguePhoto(file)}
+            onTakeGlassesPhoto={() => void takeGlassesPhoto("tongue")}
+            onPhotoUsed={(photoId) =>
+              setSelectedPhotoIds((current) =>
+                current.includes(photoId)
+                  ? current
+                  : [...current, photoId].slice(0, TCM_WORKUP_MAX_PHOTOS),
+              )
+            }
+            onUseLine={(line) => {
+              setTongue(line);
+              toast.success("Added to the Tongue box. Edit it before the workup.");
+            }}
+          />
           <label className="block space-y-1">
             <span className="text-sm font-medium">Other TCVM findings</span>
             <Textarea
