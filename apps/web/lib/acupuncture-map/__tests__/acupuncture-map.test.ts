@@ -4,6 +4,7 @@ import {
   UNMAPPED_POINTS,
   cunFromForearm,
   cunTextToMm,
+  MAP_VIEWS,
   findMapPoint,
   findUnmappedPoint,
   marksInView,
@@ -145,5 +146,32 @@ describe("acupuncture tutorials", () => {
     const codes = (size: DogProfile["size"]) => t.build({ approach: ["auto"] }, { ...DEFAULT_DOG, size }).flatMap((i) => i.codes);
     expect(codes("giant")).toEqual(["An-shen", "GB-21"]);
     expect(codes("toy")).toEqual(["GV-20", "Yin-tang"]);
+  });
+});
+
+describe("channel lines and outer legs view", () => {
+  it("every point a channel line passes through is on the map", async () => {
+    const { meridianCodes } = await import("../meridians");
+    for (const code of meridianCodes()) expect(findMapPoint(code), code).toBeDefined();
+  });
+
+  it("draws lines on every view", async () => {
+    const { meridiansForView } = await import("../meridians");
+    for (const v of MAP_VIEWS) {
+      const lines = meridiansForView(v.id);
+      expect(lines.length, v.id).toBeGreaterThan(0);
+      for (const l of lines) expect(l.d).toMatch(/^M [\d.-]+ [\d.-]+( C [\d. -]+)+$/);
+    }
+  });
+
+  it("shows the side view's leg points, enlarged, on the outer legs view", () => {
+    const st36 = findMapPoint("ST-36")!;
+    const [m] = marksInView(st36, "legs");
+    expect(m).toBeDefined();
+    expect(m!.x).toBeGreaterThan(0);
+    expect(m!.x).toBeLessThan(1000);
+    expect(m!.y).toBeLessThan(600);
+    // Head points are not on the legs view.
+    expect(marksInView(findMapPoint("GV-20")!, "legs")).toHaveLength(0);
   });
 });
