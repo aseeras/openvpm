@@ -171,6 +171,7 @@ function MapTab({
   const [channel, setChannel] = useState<ChannelId | "all">("all");
   const [showLabels, setShowLabels] = useState(false);
   const [showLandmarks, setShowLandmarks] = useState(false);
+  const [showMuscles, setShowMuscles] = useState(false);
 
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -228,6 +229,7 @@ function MapTab({
           visible={visible}
           showLabels={showLabels}
           showLandmarks={showLandmarks}
+          showMuscles={showMuscles}
           onSelect={onSelect}
           className="aspect-[5/3] w-full"
         />
@@ -240,6 +242,12 @@ function MapTab({
             <Checkbox checked={showLandmarks} onChange={(e) => setShowLandmarks(e.target.checked)} />
             Show skeleton and landmarks
           </label>
+          {view === "lateral" && (
+            <label className="flex items-center gap-1.5">
+              <Checkbox checked={showMuscles} onChange={(e) => setShowMuscles(e.target.checked)} />
+              Show muscles
+            </label>
+          )}
           <span className="flex items-center gap-1.5">
             <svg width="16" height="16" aria-hidden>
               <circle cx="8" cy="8" r="4.5" fill="#888" />

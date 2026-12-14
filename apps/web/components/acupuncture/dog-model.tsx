@@ -26,6 +26,8 @@ export interface DogModelProps {
   visible?: ReadonlySet<string>;
   showLabels?: boolean;
   showLandmarks?: boolean;
+  /** Side view only: show the superficial muscles. */
+  showMuscles?: boolean;
   onSelect?: (code: string) => void;
   className?: string;
 }
@@ -39,6 +41,7 @@ export function DogModel({
   visible,
   showLabels = false,
   showLandmarks = true,
+  showMuscles = false,
   onSelect,
   className,
 }: DogModelProps) {
@@ -123,7 +126,7 @@ export function DogModel({
           drag.current = null;
         }}
       >
-        {view === "lateral" && <LateralDog landmarks={showLandmarks} />}
+        {view === "lateral" && <LateralDog landmarks={showLandmarks} muscles={showMuscles} />}
         {view === "dorsal" && <DorsalDog landmarks={showLandmarks} />}
         {view === "medial" && <MedialLegs landmarks={showLandmarks} />}
         {view === "ventral" && <VentralDog landmarks={showLandmarks} />}

@@ -11,15 +11,17 @@
  * counts.
  */
 
-import { useId } from "react";
+import { createContext, useContext, useId, type ReactNode } from "react";
 import { DORSAL_SPINE, SPINE_LANDMARKS } from "@/lib/acupuncture-map/points";
 
-const COAT_TOP = "#efe2cc";
-const COAT_MID = "#e3cfae";
-const COAT_LOW = "#d4b893";
-const FAR = "#c7aa84";
-const OUTLINE = "#8f765a";
-const DETAIL = "#8f765a";
+// A white, sculpted look, like a resin teaching model.
+const COAT_TOP = "#fdfbf7";
+const COAT_MID = "#f3eee6";
+const COAT_LOW = "#e4dbcf";
+const FAR = "#d8cfc3";
+const OUTLINE = "#b3a491";
+const DETAIL = "#a8957c";
+const EAR_PINK = "#f1cfc6";
 const DARK = "#3a2f25";
 const PAD = "#5b4a3b";
 const BONE = "#fffaf0";
@@ -38,10 +40,55 @@ function Coat({ id, from = 150, to = 560 }: { id: string; from?: number; to?: nu
   );
 }
 
-/** A filled shape with its outline drawn underneath so overlaps merge cleanly. */
-function Body({ paths, fill }: { paths: string[]; fill: string }) {
+/**
+ * Soft 3D lighting: the shape's own outline is blurred into a height map and
+ * lit from the upper left, so every view reads as a rounded, sculpted body.
+ */
+function Sculpt({ id, depth = 7 }: { id: string; depth?: number }) {
   return (
-    <g strokeLinejoin="round">
+    <filter id={id} x="-5%" y="-5%" width="110%" height="115%" colorInterpolationFilters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation={depth} result="height" />
+      <feDiffuseLighting in="height" surfaceScale={depth * 0.6} diffuseConstant={1} lightingColor="#ffffff" result="diffuse">
+        <feDistantLight azimuth={235} elevation={48} />
+      </feDiffuseLighting>
+      {/* Lift the flat middle to full brightness so only the rounded edges shade. */}
+      <feComponentTransfer in="diffuse" result="diffuseLift">
+        <feFuncR type="linear" slope={1.3} intercept={0.08} />
+        <feFuncG type="linear" slope={1.3} intercept={0.08} />
+        <feFuncB type="linear" slope={1.3} intercept={0.08} />
+      </feComponentTransfer>
+      <feSpecularLighting in="height" surfaceScale={depth * 0.9} specularConstant={0.75} specularExponent={18} lightingColor="#ffffff" result="spec">
+        <feDistantLight azimuth={235} elevation={42} />
+      </feSpecularLighting>
+      <feComposite in="spec" in2="SourceAlpha" operator="in" result="specIn" />
+      <feBlend in="SourceGraphic" in2="diffuseLift" mode="multiply" result="shaded" />
+      <feComposite in="specIn" in2="shaded" operator="arithmetic" k1={0} k2={0.55} k3={1} k4={0} result="lit" />
+      <feComposite in="lit" in2="SourceAlpha" operator="in" />
+    </filter>
+  );
+}
+
+/** A soft contact shadow under the body. */
+function GroundShadow({ cx, cy, rx, ry = 10 }: { cx: number; cy: number; rx: number; ry?: number }) {
+  const id = `shadow-${useId().replace(/:/g, "")}`;
+  return (
+    <g>
+      <defs>
+        <radialGradient id={id}>
+          <stop offset="0" stopColor="#5b4a37" stopOpacity={0.32} />
+          <stop offset="0.7" stopColor="#5b4a37" stopOpacity={0.12} />
+          <stop offset="1" stopColor="#5b4a37" stopOpacity={0} />
+        </radialGradient>
+      </defs>
+      <ellipse cx={cx} cy={cy} rx={rx} ry={ry * 1.6} fill={`url(#${id})`} />
+    </g>
+  );
+}
+
+/** A filled shape with its outline drawn underneath so overlaps merge cleanly. */
+function Body({ paths, fill, filter }: { paths: string[]; fill: string; filter?: string }) {
+  return (
+    <g strokeLinejoin="round" filter={filter ? `url(#${filter})` : undefined}>
       <g>
         {paths.map((d, i) => (
           <path key={i} d={d} fill={OUTLINE} stroke={OUTLINE} strokeWidth={4} />
@@ -56,8 +103,38 @@ function Body({ paths, fill }: { paths: string[]; fill: string }) {
   );
 }
 
+type GrooveMode = "line" | "shadow" | "light";
+const GrooveContext = createContext<GrooveMode>("line");
+
+/**
+ * Surface lines drawn as sculpted grooves: a soft shadow on the lower right,
+ * a thin highlight on the upper left, and a faint crease line.
+ */
+function Grooves({ children }: { children: ReactNode }) {
+  const id = `groove-${useId().replace(/:/g, "")}`;
+  return (
+    <g pointerEvents="none">
+      <defs>
+        <filter id={id} x="-10%" y="-10%" width="120%" height="120%">
+          <feGaussianBlur stdDeviation={2.2} />
+        </filter>
+      </defs>
+      <g filter={`url(#${id})`} transform="translate(1.6 2)">
+        <GrooveContext.Provider value="shadow">{children}</GrooveContext.Provider>
+      </g>
+      <g transform="translate(-1 -1)">
+        <GrooveContext.Provider value="light">{children}</GrooveContext.Provider>
+      </g>
+      {children}
+    </g>
+  );
+}
+
 function Detail({ d, w = 1.5, o = 0.45 }: { d: string; w?: number; o?: number }) {
-  return <path d={d} fill="none" stroke={DETAIL} strokeWidth={w} strokeOpacity={o} strokeLinecap="round" />;
+  const mode = useContext(GrooveContext);
+  if (mode === "shadow") return <path d={d} fill="none" stroke="#6b5a45" strokeWidth={w * 3.2} strokeOpacity={Math.min(0.42, o * 0.8)} strokeLinecap="round" />;
+  if (mode === "light") return <path d={d} fill="none" stroke="#ffffff" strokeWidth={w * 1.1} strokeOpacity={0.9} strokeLinecap="round" />;
+  return <path d={d} fill="none" stroke={DETAIL} strokeWidth={w * 0.8} strokeOpacity={o * 0.7} strokeLinecap="round" />;
 }
 
 function Landmark({ x, y, label, anchor = "start", dy = -7 }: { x: number; y: number; label: string; anchor?: "start" | "end" | "middle"; dy?: number }) {
@@ -234,7 +311,76 @@ function LateralSkeleton() {
   );
 }
 
-export function LateralDog({ landmarks }: { landmarks: boolean }) {
+/* Superficial muscles of the side view, like the dissected side of a teaching
+ * model. Each muscle gets fibers running in its own direction. Lower legs stay
+ * white, as tendons and skin there. */
+const MUSCLES: ReadonlyArray<{ name: string; d: string; angle: number }> = [
+  { name: "Temporalis", angle: 20, d: "M 262 136 C 240 120 205 122 188 144 C 205 162 238 168 270 166 Z" },
+  { name: "Levator nasolabialis", angle: -12, d: "M 182 146 C 150 158 112 170 94 182 C 100 198 140 208 194 204 C 196 184 192 164 182 146 Z" },
+  { name: "Masseter", angle: 72, d: "M 198 190 C 216 180 246 186 256 202 C 258 216 250 228 234 232 C 212 230 198 214 198 190 Z" },
+  { name: "Splenius and trapezius", angle: 28, d: "M 262 142 C 300 148 362 170 410 198 C 400 216 372 226 342 224 C 312 206 286 186 270 168 Z" },
+  { name: "Brachiocephalicus", angle: 56, d: "M 272 170 C 290 205 312 245 340 280 C 352 272 352 252 340 230 C 322 205 298 180 272 170 Z" },
+  { name: "Sternocephalicus", angle: 48, d: "M 238 232 C 262 248 290 276 312 304 C 326 298 322 280 304 262 C 286 246 262 234 238 232 Z" },
+  { name: "Deltoid", angle: 62, d: "M 412 204 C 442 214 444 252 424 292 C 398 312 362 306 346 286 C 362 256 388 226 412 204 Z" },
+  { name: "Triceps", angle: 82, d: "M 426 292 C 448 304 448 352 430 386 C 418 400 404 402 394 392 C 386 362 374 330 352 302 C 376 310 404 306 426 292 Z" },
+  { name: "Biceps and brachialis", angle: 68, d: "M 340 290 C 356 330 372 368 384 400 C 372 400 354 386 338 362 C 324 338 318 310 340 290 Z" },
+  { name: "Forearm extensors", angle: 88, d: "M 364 406 C 384 402 408 404 418 410 C 415 440 411 462 409 478 L 384 478 C 383 454 378 430 364 406 Z" },
+  { name: "Latissimus dorsi", angle: 150, d: "M 432 212 C 500 212 570 214 612 214 C 590 262 540 318 466 352 C 446 318 446 262 432 212 Z" },
+  { name: "Deep pectoral", angle: 168, d: "M 434 362 C 482 348 520 334 546 322 L 548 402 C 500 414 444 418 412 412 Z" },
+  { name: "External oblique", angle: 128, d: "M 612 214 C 652 213 690 207 722 214 C 716 262 706 320 690 360 C 640 372 592 392 548 402 L 546 322 C 576 284 596 248 612 214 Z" },
+  { name: "Gluteals", angle: 32, d: "M 702 222 C 742 222 786 238 802 262 C 790 282 760 286 736 280 C 716 270 702 250 702 222 Z" },
+  { name: "Quadriceps and tensor fasciae latae", angle: 76, d: "M 692 250 C 716 270 732 302 736 340 C 726 370 706 390 682 392 C 680 360 688 320 692 250 Z" },
+  { name: "Biceps femoris", angle: 80, d: "M 738 282 C 772 286 806 280 814 300 C 820 340 802 390 786 424 C 766 420 746 406 732 390 C 740 360 742 320 738 282 Z" },
+  { name: "Gastrocnemius", angle: 66, d: "M 714 428 C 736 420 770 420 790 430 C 795 445 798 452 800 458 C 786 470 772 470 766 476 C 752 456 730 440 714 428 Z" },
+];
+
+const MUSCLE_BASE =
+  "M 150 118 L 840 118 L 840 425 L 800 442 L 790 430 L 712 428 L 683 395 L 548 404 L 418 412 " +
+  "L 409 478 L 384 478 L 364 406 L 300 300 L 240 236 L 198 214 L 150 206 Z";
+
+function LateralMuscles() {
+  const uid = useId().replace(/:/g, "");
+  const clip = `muscle-clip-${uid}`;
+  const angles = [...new Set([90, ...MUSCLES.map((m) => m.angle)])];
+  return (
+    <g pointerEvents="none">
+      <defs>
+        <clipPath id={clip}>
+          {[L_TRUNK, L_HEAD, L_NEAR_FORE, L_NEAR_HIND].map((d, i) => (
+            <path key={i} d={d} />
+          ))}
+        </clipPath>
+        <linearGradient id={`${clip}-red`} x1={0} y1={0} x2={0} y2={1}>
+          <stop offset="0" stopColor="#d4404a" />
+          <stop offset="1" stopColor="#a5232f" />
+        </linearGradient>
+        {angles.map((a) => (
+          <pattern key={a} id={`${clip}-f${a}`} patternUnits="userSpaceOnUse" width={4} height={4} patternTransform={`rotate(${a})`}>
+            <line x1={0} y1={0} x2={0} y2={4} stroke="#6f0f1a" strokeWidth={0.7} strokeOpacity={0.45} />
+          </pattern>
+        ))}
+        <Sculpt id={`${clip}-3d`} depth={4} />
+      </defs>
+      <g clipPath={`url(#${clip})`}>
+        {/* deeper muscle layer showing between the superficial muscles */}
+        <path d={MUSCLE_BASE} fill="#8c1d28" />
+        <path d={MUSCLE_BASE} fill={`url(#${clip}-f90)`} />
+        <g filter={`url(#${clip}-3d)`}>
+          {MUSCLES.map((m) => (
+            <path key={m.name} d={m.d} fill={`url(#${clip}-red)`} stroke="#f4d9d4" strokeWidth={2.2} strokeLinejoin="round" />
+          ))}
+        </g>
+        {MUSCLES.map((m) => (
+          <path key={`f-${m.name}`} d={m.d} fill={`url(#${clip}-f${m.angle})`}>
+            <title>{m.name}</title>
+          </path>
+        ))}
+      </g>
+    </g>
+  );
+}
+
+export function LateralDog({ landmarks, muscles = false }: { landmarks: boolean; muscles?: boolean }) {
   const uid = useId().replace(/:/g, "");
   const coat = `coat-${uid}`;
   const far = (dx: number, dy: number) => `translate(${dx} ${dy})`;
@@ -243,21 +389,23 @@ export function LateralDog({ landmarks }: { landmarks: boolean }) {
     <g>
       <defs>
         <Coat id={coat} from={140} to={566} />
+        <Sculpt id={`${coat}-3d`} />
       </defs>
-      <ellipse cx={560} cy={568} rx={330} ry={10} fill="#e9e2d6" />
+      <GroundShadow cx={570} cy={567} rx={300} />
       {/* far legs, a little behind and darker */}
       <g transform={far(30, -3)}>
-        <Body paths={[L_NEAR_FORE]} fill={FAR} />
+        <Body paths={[L_NEAR_FORE]} fill={FAR} filter={`${coat}-3d`} />
       </g>
       <g transform={far(14, -3)}>
-        <Body paths={[L_NEAR_HIND]} fill={FAR} />
+        <Body paths={[L_NEAR_HIND]} fill={FAR} filter={`${coat}-3d`} />
       </g>
-      <Body paths={[L_TAIL]} fill={`url(#${coat})`} />
-      <Body paths={[L_TRUNK, L_HEAD, L_EAR, L_NEAR_FORE, L_NEAR_HIND]} fill={`url(#${coat})`} />
-      <path d={L_EAR_INNER} fill="#d9b9a0" opacity={0.85} />
+      <Body paths={[L_TAIL]} fill={`url(#${coat})`} filter={`${coat}-3d`} />
+      <Body paths={[L_TRUNK, L_HEAD, L_EAR, L_NEAR_FORE, L_NEAR_HIND]} fill={`url(#${coat})`} filter={`${coat}-3d`} />
+      {muscles && <LateralMuscles />}
+      <path d={L_EAR_INNER} fill={EAR_PINK} opacity={0.9} />
 
       {/* surface anatomy: muscle borders, creases, face */}
-      <g pointerEvents="none">
+      <Grooves>
         <Detail d="M 430 216 C 404 240 374 262 350 284" o={0.35} />
         <Detail d="M 342 288 C 366 300 398 314 420 338" o={0.35} />
         <Detail d="M 421 340 C 420 362 416 380 414 394" o={0.3} />
@@ -277,7 +425,7 @@ export function LateralDog({ landmarks }: { landmarks: boolean }) {
         <Detail d="M 168 143 C 176 137 190 135 200 139" o={0.45} w={2} />
         <Detail d="M 98 212 C 122 220 150 224 176 222" o={0.6} />
         <Detail d="M 112 226 C 140 234 176 238 206 236" o={0.25} />
-      </g>
+      </Grooves>
       <ellipse cx={L.eye[0]} cy={L.eye[1]} rx={7.5} ry={6} fill={DARK} />
       <circle cx={L.eye[0] - 2} cy={L.eye[1] - 2} r={1.8} fill="#fff" opacity={0.85} />
       <path d="M 84 188 C 80 196 82 206 92 208 C 98 206 100 196 96 188 C 92 184 87 184 84 188 Z" fill={DARK} />
@@ -438,12 +586,13 @@ export function DorsalDog({ landmarks }: { landmarks: boolean }) {
           <stop offset="0.7" stopColor={COAT_MID} />
           <stop offset="1" stopColor={COAT_LOW} />
         </radialGradient>
+        <Sculpt id={`${coat}-3d`} depth={9} />
       </defs>
-      <Body paths={[D_HIND_PAW, mirrorY(D_HIND_PAW), D_FORE_PAW, mirrorY(D_FORE_PAW)]} fill={FAR} />
-      <Body paths={[D_BODY, D_EAR, mirrorY(D_EAR)]} fill={`url(#${coat})`} />
-      <path d={D_EAR_INNER} fill="#d9b9a0" opacity={0.85} />
-      <path d={mirrorY(D_EAR_INNER)} fill="#d9b9a0" opacity={0.85} />
-      <g pointerEvents="none">
+      <Body paths={[D_HIND_PAW, mirrorY(D_HIND_PAW), D_FORE_PAW, mirrorY(D_FORE_PAW)]} fill={FAR} filter={`${coat}-3d`} />
+      <Body paths={[D_BODY, D_EAR, mirrorY(D_EAR)]} fill={`url(#${coat})`} filter={`${coat}-3d`} />
+      <path d={D_EAR_INNER} fill={EAR_PINK} opacity={0.9} />
+      <path d={mirrorY(D_EAR_INNER)} fill={EAR_PINK} opacity={0.9} />
+      <Grooves>
         {/* dorsal midline furrow, shoulder blades, last rib, iliac crests */}
         <Detail d={`M 250 300 L ${DORSAL_SPINE.tailBase} 300`} o={0.18} w={2} />
         <Detail d={`M ${thoracic[0]! - 8} 268 C ${thoracic[3]} 262 ${thoracic[5]} 262 ${thoracic[6]} 266`} o={0.3} />
@@ -453,7 +602,7 @@ export function DorsalDog({ landmarks }: { landmarks: boolean }) {
         <Detail d={`M ${lumbar[5]} 262 C ${lumbar[6]} 246 ${lumbar[6]! + 16} 242 ${lumbar[6]! + 30} 244`} o={0.35} />
         <Detail d={`M ${lumbar[5]} 338 C ${lumbar[6]} 354 ${lumbar[6]! + 16} 358 ${lumbar[6]! + 30} 356`} o={0.35} />
         <Detail d="M 120 262 C 150 254 180 252 206 256 M 120 338 C 150 346 180 348 206 344" o={0.3} />
-      </g>
+      </Grooves>
       <ellipse cx={136} cy={262} rx={6} ry={4.5} fill={DARK} transform="rotate(-20 136 262)" />
       <ellipse cx={136} cy={338} rx={6} ry={4.5} fill={DARK} transform="rotate(20 136 338)" />
       <path d="M 14 300 C 14 290 20 286 28 287 C 32 292 32 308 28 313 C 20 314 14 310 14 300 Z" fill={DARK} />
@@ -519,21 +668,22 @@ export function MedialLegs({ landmarks }: { landmarks: boolean }) {
     <g>
       <defs>
         <linearGradient id={coat} gradientUnits="userSpaceOnUse" x1={0} y1={30} x2={0} y2={530}>
-          <stop offset="0" stopColor="#f1e6d4" />
+          <stop offset="0" stopColor={COAT_TOP} />
           <stop offset="1" stopColor={COAT_MID} />
         </linearGradient>
         <linearGradient id={`${coat}-fade`} x1={0} y1={0} x2={0} y2={1}>
           <stop offset="0.15" stopColor="#fbf9f6" />
           <stop offset="1" stopColor="#fbf9f6" stopOpacity={0} />
         </linearGradient>
+        <Sculpt id={`${coat}-3d`} depth={8} />
       </defs>
-      <ellipse cx={240} cy={527} rx={70} ry={6} fill="#e9e2d6" />
-      <ellipse cx={735} cy={529} rx={70} ry={6} fill="#e9e2d6" />
+      <GroundShadow cx={240} cy={526} rx={62} ry={6} />
+      <GroundShadow cx={735} cy={528} rx={62} ry={6} />
       {/* dewclaw on the inner side of the front paw */}
-      <Body paths={["M 228 448 C 216 446 206 452 204 460 C 204 468 214 470 224 466 Z"]} fill={`url(#${coat})`} />
-      <Body paths={[M_FORE, M_HIND]} fill={`url(#${coat})`} />
+      <Body paths={["M 228 448 C 216 446 206 452 204 460 C 204 468 214 470 224 466 Z"]} fill={`url(#${coat})`} filter={`${coat}-3d`} />
+      <Body paths={[M_FORE, M_HIND]} fill={`url(#${coat})`} filter={`${coat}-3d`} />
       <rect x={150} y={10} width={720} height={70} fill={`url(#${coat}-fade)`} />
-      <g pointerEvents="none">
+      <Grooves>
         {/* elbow crease, forearm groove, carpal pad, toes */}
         <Detail d="M 222 222 C 240 232 262 236 290 232" o={0.35} />
         <Detail d="M 254 260 C 254 300 252 350 250 400" o={0.22} />
@@ -543,7 +693,7 @@ export function MedialLegs({ landmarks }: { landmarks: boolean }) {
         <Detail d="M 760 300 C 768 340 774 380 778 400" o={0.35} />
         <Detail d="M 730 420 C 744 426 760 426 776 420" o={0.3} />
         <Detail d="M 714 514 L 714 526 M 730 512 L 731 526 M 746 512 L 747 526" o={0.5} w={1.3} />
-      </g>
+      </Grooves>
       <ellipse cx={282} cy={440} rx={7} ry={9} fill={PAD} opacity={0.8} />
       <ellipse cx={204} cy={462} rx={3} ry={2.2} fill={DARK} opacity={0.6} />
       <text x={250} y={570} fontSize={14} fill={LABEL} textAnchor="middle">
@@ -654,21 +804,22 @@ export function VentralDog({ landmarks }: { landmarks: boolean }) {
     <g>
       <defs>
         <radialGradient id={coat} gradientUnits="userSpaceOnUse" cx={560} cy={300} r={420} gradientTransform="translate(0 150) scale(1 0.5)">
-          <stop offset="0" stopColor="#f4eadb" />
+          <stop offset="0" stopColor="#ffffff" />
           <stop offset="0.75" stopColor={COAT_TOP} />
           <stop offset="1" stopColor={COAT_MID} />
         </radialGradient>
+        <Sculpt id={`${coat}-3d`} depth={9} />
       </defs>
-      <Body paths={[V_FORE, mirrorY(V_FORE), V_HIND, mirrorY(V_HIND), V_BODY]} fill={`url(#${coat})`} />
+      <Body paths={[V_FORE, mirrorY(V_FORE), V_HIND, mirrorY(V_HIND), V_BODY]} fill={`url(#${coat})`} filter={`${coat}-3d`} />
       {legs}
       <g transform="translate(0 600) scale(1 -1)">{legs}</g>
-      <g pointerEvents="none">
+      <Grooves>
         <Detail d="M 405 300 L 552 300" o={0.2} w={2} />
         <Detail d="M 552 300 C 572 280 592 250 612 216 M 552 300 C 572 320 592 350 612 384" o={0.3} />
         <Detail d="M 60 296 C 110 292 160 288 210 282 M 60 304 C 110 308 160 312 210 318" o={0.25} />
         <Detail d="M 792 250 C 806 270 818 286 836 296 M 792 350 C 806 330 818 314 836 304" o={0.3} />
         <Detail d="M 452 164 C 462 156 474 154 484 158 M 452 436 C 462 444 474 446 484 442" o={0.3} />
-      </g>
+      </Grooves>
       {nipples.map((x) => (
         <g key={x}>
           <circle cx={x} cy={256} r={3} fill="#c99a87" />
