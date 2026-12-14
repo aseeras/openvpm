@@ -211,6 +211,71 @@ export function pictureViews(point: MapPoint): MapView[] {
   return order.filter((v) => marksInView(point, v).length > 0);
 }
 
+/** Most points one lens picture circles. */
+export const MAX_PICTURE_POINTS = 10;
+
+/** True when the point has a mark on some view, so it can be pictured. */
+export function isDrawnPoint(code: string): boolean {
+  const point = findMapPoint(code);
+  return !!point && pictureViews(point).length > 0;
+}
+
+/**
+ * The key for a lens picture: one code ("ST-36"), or several joined with
+ * "+" ("BL-23+GB-30+ST-36") for a picture with all of them circled. Only
+ * drawn points, each once, in the order given.
+ */
+export function pictureKey(codes: ReadonlyArray<string>): string | null {
+  const seen = new Set<string>();
+  const keep: string[] = [];
+  for (const raw of codes) {
+    const point = findMapPoint(raw);
+    if (!point || seen.has(point.code) || !isDrawnPoint(point.code)) continue;
+    seen.add(point.code);
+    keep.push(point.code);
+    if (keep.length >= MAX_PICTURE_POINTS) break;
+  }
+  return keep.length ? keep.join("+") : null;
+}
+
+/** The drawn point codes in a picture key. */
+export function pictureKeyCodes(key: string): string[] {
+  return key
+    .split("+")
+    .map((c) => findMapPoint(c.trim())?.code)
+    .filter((c): c is string => !!c && isDrawnPoint(c));
+}
+
+/**
+ * Drawn points named in a piece of text, in the order they first appear:
+ * codes ("ST-36", "BL 23") and point names of five letters or more ("Bai Hui").
+ */
+export function mentionedPoints(text: string): string[] {
+  const found: Array<{ at: number; code: string }> = [];
+  const codeRe = /\b(LU|LI|ST|SP|HT|SI|BL|KID|KI|PC|TH|TE|SJ|GB|LIV|LR|GV|CV)[\s-]?(\d{1,2})\b/gi;
+  for (const m of text.matchAll(codeRe)) {
+    const point = findMapPoint(`${m[1]}-${m[2]}`);
+    if (point) found.push({ at: m.index ?? 0, code: point.code });
+  }
+  const lower = text.toLowerCase();
+  // Where two points share a name (GV-20 and the lumbosacral Bai-hui are
+  // both "Bai Hui"), the one whose code is the name wins.
+  const plainName = (p: MapPoint) => p.name.replace(/\(.*?\)/g, "");
+  const named = (p: MapPoint) => Number(squash(p.code) === squash(plainName(p)));
+  const byName = [...MAP_POINTS].sort((a, b) => named(b) - named(a));
+  for (const point of byName) {
+    const name = plainName(point).toLowerCase().replace(/[^a-z]+/g, " ").trim();
+    if (name.replace(/ /g, "").length < 5) continue;
+    const pattern = new RegExp(`\\b${name.split(" ").join("[\\s-]?")}\\b`);
+    const m = pattern.exec(lower);
+    if (m && !found.some((f) => f.at === m.index)) found.push({ at: m.index, code: point.code });
+  }
+  found.sort((a, b) => a.at - b.at);
+  const codes: string[] = [];
+  for (const f of found) if (!codes.includes(f.code) && isDrawnPoint(f.code)) codes.push(f.code);
+  return codes;
+}
+
 export function lookupPoint(
   query: string,
   options: PointLookupOptions = {},
