@@ -17,11 +17,12 @@
 import { ACUPOINTS, normalizePointCode, type Acupoint } from "@/lib/holistic/tcm-reference";
 import type { SourceId } from "./sources";
 
-export type MapView = "lateral" | "medial" | "dorsal" | "ventral";
+export type MapView = "lateral" | "legs" | "medial" | "dorsal" | "ventral";
 
 export const MAP_VIEWS: ReadonlyArray<{ id: MapView; label: string; hint: string }> = [
   { id: "lateral", label: "Side", hint: "Outer (lateral) side of the body and legs. Paired points are on both sides." },
   { id: "dorsal", label: "Back", hint: "Seen from above: Governing Vessel on the midline, Bladder line 1.5 cun out." },
+  { id: "legs", label: "Outer legs", hint: "Close-up of the outer (lateral) side of the front and hind leg." },
   { id: "medial", label: "Inner legs", hint: "Inner (medial) side of the front and hind leg." },
   { id: "ventral", label: "Belly", hint: "Dog on its back: Conception Vessel on the midline, alarm points, paw pads." },
 ];
@@ -440,7 +441,37 @@ export function findUnmappedPoint(code: string): UnmappedPoint | undefined {
 }
 
 /** Every mark to draw for a point in a view, mirrored for paired back and belly points. */
+/**
+ * The "Outer legs" view is the side view's front and hind leg, enlarged:
+ * each window maps a box on the side view into a box on the legs view.
+ */
+export const LEG_WINDOWS: ReadonlyArray<{
+  label: string;
+  from: { x: number; y: number; w: number; h: number };
+  to: { x: number; y: number };
+  scale: number;
+}> = [
+  { label: "Left front leg, outer side", from: { x: 302, y: 262, w: 150, h: 312 }, to: { x: 150, y: 40 }, scale: 1.6 },
+  { label: "Left hind leg, outer side", from: { x: 660, y: 212, w: 172, h: 362 }, to: { x: 600, y: 30 }, scale: 1.45 },
+];
+
+export function toLegView(x: number, y: number): MapMark | null {
+  for (const w of LEG_WINDOWS) {
+    const { from, to, scale } = w;
+    if (x >= from.x && x <= from.x + from.w && y >= from.y && y <= from.y + from.h) {
+      return { view: "legs", x: to.x + (x - from.x) * scale, y: to.y + (y - from.y) * scale };
+    }
+  }
+  return null;
+}
+
 export function marksInView(p: MapPoint, view: MapView): MapMark[] {
+  if (view === "legs") {
+    return p.marks
+      .filter((m) => m.view === "lateral")
+      .map((m) => toLegView(m.x, m.y))
+      .filter((m): m is MapMark => m !== null);
+  }
   const own = p.marks.filter((m) => m.view === view);
   if (view !== "dorsal" && view !== "ventral") return own;
   return own.flatMap((m) => (Math.abs(m.y - 300) < 1 ? [m] : [m, { ...m, y: 600 - m.y }]));
