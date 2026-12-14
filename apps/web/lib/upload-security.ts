@@ -309,3 +309,82 @@ export function contentDispositionForFile({
       : "attachment";
   return `${disposition}; filename="${safeHeaderFilename(filename)}"`;
 }
+
+/**
+ * Short clinical videos (for example a 30-second gait video). Kept apart from
+ * ALLOWED_UPLOAD_MIME_TYPES so only the surfaces that ask for a video accept
+ * one.
+ */
+export const VIDEO_UPLOAD_MIME_TYPES = [
+  "video/mp4",
+  "video/quicktime",
+  "video/webm",
+] as const;
+export type VideoUploadMimeType = (typeof VIDEO_UPLOAD_MIME_TYPES)[number];
+
+export function isVideoUploadMimeType(
+  mimeType: string | null | undefined,
+): mimeType is VideoUploadMimeType {
+  return (VIDEO_UPLOAD_MIME_TYPES as readonly string[]).includes(mimeType ?? "");
+}
+
+/**
+ * Browsers label recordings with codec parameters ("video/webm;codecs=vp8")
+ * or older names ("video/x-m4v"). Returns the canonical type, or the input
+ * lowercased when it is not a video we store.
+ */
+export function normalizeVideoMimeType(declaredMimeType: string, fileName: string): string {
+  const base = declaredMimeType.split(";")[0]!.trim().toLowerCase();
+  if (isVideoUploadMimeType(base)) return base;
+  if (base === "video/x-m4v") return "video/mp4";
+  if (base === "" || base === "application/octet-stream") {
+    const name = fileName.trim().toLowerCase();
+    if (name.endsWith(".mp4") || name.endsWith(".m4v")) return "video/mp4";
+    if (name.endsWith(".mov")) return "video/quicktime";
+    if (name.endsWith(".webm")) return "video/webm";
+  }
+  return base;
+}
+
+/** Container read from the first bytes: ISO media (MP4/MOV) or WebM. */
+export function detectVideoMimeType(bytes: Uint8Array): VideoUploadMimeType | null {
+  if (
+    bytes.length >= 12 &&
+    bytes[4] === 0x66 &&
+    bytes[5] === 0x74 &&
+    bytes[6] === 0x79 &&
+    bytes[7] === 0x70
+  ) {
+    const brand = String.fromCharCode(bytes[8]!, bytes[9]!, bytes[10]!, bytes[11]!);
+    return brand === "qt  " ? "video/quicktime" : "video/mp4";
+  }
+  // WebM: an EBML header whose DocType is "webm".
+  if (
+    bytes.length >= 4 &&
+    bytes[0] === 0x1a &&
+    bytes[1] === 0x45 &&
+    bytes[2] === 0xdf &&
+    bytes[3] === 0xa3
+  ) {
+    const head = String.fromCharCode(...bytes.subarray(0, Math.min(bytes.length, 64)));
+    return head.includes("webm") ? "video/webm" : null;
+  }
+  return null;
+}
+
+/**
+ * MP4 and QuickTime share one container format and phones mix the labels,
+ * so either label is accepted for either ISO media file.
+ */
+export function videoBytesMatchMimeType(
+  mimeType: string,
+  bytes: Uint8Array,
+): mimeType is VideoUploadMimeType {
+  if (!isVideoUploadMimeType(mimeType)) return false;
+  const detected = detectVideoMimeType(bytes);
+  if (!detected) return false;
+  if (mimeType === "video/webm" || detected === "video/webm") {
+    return mimeType === detected;
+  }
+  return true;
+}

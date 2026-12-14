@@ -47,6 +47,10 @@ export const CAPTURE_SOURCE_PREFIX = "capture:";
 export const EKO_VET_SOURCE = "eko_vet";
 /** Source written for a clinician-reviewed AI cardiac workup saved as a PDF. */
 export const CARDIAC_WORKUP_SOURCE = "ai_cardiac_workup";
+/** Source written for a short gait and strength video recorded for a patient. */
+export const GAIT_VIDEO_SOURCE = "gait_video";
+/** Source written for a clinician-reviewed AI physical therapy plan saved as a PDF. */
+export const GAIT_PT_PLAN_SOURCE = "ai_gait_pt_plan";
 /** documentType set once a clinician has added an Eko report's findings to the chart. */
 export const EKO_REPORT_REVIEWED_DOCUMENT_TYPE = "eko_report_reviewed";
 
@@ -57,6 +61,23 @@ export function patientFileIsAudio(file: { mimeType: string | null }): boolean {
     file.mimeType === "audio/mpeg" ||
     file.mimeType === "audio/mp4"
   );
+}
+
+/** Clinical videos (for example a gait video) play in the browser. */
+export function patientFileIsVideo(file: { mimeType: string | null }): boolean {
+  return (
+    file.mimeType === "video/mp4" ||
+    file.mimeType === "video/quicktime" ||
+    file.mimeType === "video/webm"
+  );
+}
+
+/** A gait video recorded for the physical therapy plan. */
+export function patientFileIsGaitVideo(file: {
+  mimeType: string | null;
+  source?: string | null;
+}): boolean {
+  return file.source === GAIT_VIDEO_SOURCE && patientFileIsVideo(file);
 }
 
 /** An Eko Vet+ PDF report whose findings a clinician can review into the chart. */
@@ -92,6 +113,7 @@ export function patientFileDescription(file: {
   if (file.mimeType === "application/dicom") what = "X-ray / imaging file (DICOM)";
   else if (file.mimeType === "application/zip") what = "Imaging study (ZIP)";
   else if (patientFileIsAudio(file)) what = "Sound recording";
+  else if (patientFileIsVideo(file)) what = "Video";
   else if (file.source === EKO_VET_SOURCE && file.mimeType === "application/pdf") {
     what = "Stethoscope report";
   }
@@ -99,6 +121,12 @@ export function patientFileDescription(file: {
   else if (file.category === "documents") what = "External record";
   else what = "Document";
 
+  if (file.source === GAIT_VIDEO_SOURCE) {
+    return "Gait and strength video";
+  }
+  if (file.source === GAIT_PT_PLAN_SOURCE) {
+    return "Physical therapy plan · AI draft reviewed by a clinician";
+  }
   if (file.source === CARDIAC_WORKUP_SOURCE) {
     return "Cardiac workup · AI draft reviewed by a clinician";
   }
