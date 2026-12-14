@@ -10,8 +10,10 @@ import { billingEnforced, hasHostedFullAccess } from "@/lib/billing/plans";
 import {
   isAllowedUploadMimeType,
   normalizeUploadMimeType,
+  normalizeVideoMimeType,
   PATIENT_DOCUMENT_MIME_TYPES,
   uploadBytesMatchMimeType,
+  videoBytesMatchMimeType,
 } from "@/lib/upload-security";
 import {
   UPLOAD_REQUEST_MAX_BYTES,
@@ -24,6 +26,8 @@ import { readRequestBytesWithLimit } from "@/lib/request-body";
 import {
   CARDIAC_WORKUP_SOURCE,
   EKO_VET_SOURCE,
+  GAIT_PT_PLAN_SOURCE,
+  GAIT_VIDEO_SOURCE,
 } from "@/lib/records/file-kinds";
 import { checksumSha256Hex } from "@/lib/file-replication";
 import { rateLimit, rateLimitResponseHeaders } from "@/lib/rate-limit";
@@ -221,10 +225,16 @@ export async function POST(req: NextRequest) {
       // offer review of the report's findings.
       // A reviewed AI cardiac workup is saved the same way, as a PDF.
       const sourceField = formData.get("source");
+      // A short gait video and the reviewed AI physical therapy plan made
+      // from it are tagged too; only a gait video may be a video file.
       const taggedSource =
-        sourceField === EKO_VET_SOURCE || sourceField === CARDIAC_WORKUP_SOURCE
+        sourceField === EKO_VET_SOURCE ||
+        sourceField === CARDIAC_WORKUP_SOURCE ||
+        sourceField === GAIT_VIDEO_SOURCE ||
+        sourceField === GAIT_PT_PLAN_SOURCE
           ? sourceField
           : null;
+      const gaitVideo = taggedSource === GAIT_VIDEO_SOURCE;
       const idempotencyKey = req.headers.get("idempotency-key")?.trim() ?? "";
 
       if (!IDEMPOTENCY_KEY_PATTERN.test(idempotencyKey)) {
@@ -290,13 +300,34 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      if (gaitVideo && dashboardCategory !== "documents") {
+        return NextResponse.json(
+          { error: "Gait videos are saved with the patient's documents." },
+          { status: 400 },
+        );
+      }
+
       const buffer = Buffer.from(await file.arrayBuffer());
+
+      if (gaitVideo) {
+        const videoMimeType = normalizeVideoMimeType(file.type, file.name);
+        if (!videoBytesMatchMimeType(videoMimeType, buffer)) {
+          return NextResponse.json(
+            { error: "Gait videos must be MP4, MOV, or WebM video files." },
+            { status: 400 },
+          );
+        }
+      }
 
       // ---------- Validate MIME type ----------
       // Imaging exports (DICOM, zipped studies) often arrive with no browser
       // type; resolve them from the name and bytes, then verify the bytes.
-      const mimeType = normalizeUploadMimeType(file.type, file.name, buffer);
-      const allowedForCategory = isPatientDocument
+      const mimeType = gaitVideo
+        ? normalizeVideoMimeType(file.type, file.name)
+        : normalizeUploadMimeType(file.type, file.name, buffer);
+      const allowedForCategory = gaitVideo
+        ? true
+        : isPatientDocument
         ? (PATIENT_DOCUMENT_MIME_TYPES as readonly string[]).includes(mimeType)
         : isAllowedUploadMimeType(mimeType) && mimeType.startsWith("image/");
       if (!allowedForCategory) {
@@ -310,7 +341,7 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      if (!uploadBytesMatchMimeType(mimeType, buffer)) {
+      if (!gaitVideo && !uploadBytesMatchMimeType(mimeType, buffer)) {
         return NextResponse.json(
           { error: "File contents do not match the declared file type" },
           { status: 400 },

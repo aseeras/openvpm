@@ -26,6 +26,7 @@ import {
   Stethoscope,
   Sparkles,
   HeartPulse,
+  Footprints,
 } from "lucide-react";
 import { toast } from "sonner";
 import Link from "next/link";
@@ -44,6 +45,7 @@ import { PatientDocumentUpload } from "@/components/records/patient-document-upl
 import { EkoReportImport } from "@/components/cardiology/eko-report-import";
 import { EkoFindingsReview } from "@/components/cardiology/eko-findings-review";
 import { HeartSoundPlayer } from "@/components/cardiology/heart-sound-player";
+import { GaitVideoPlayer } from "@/components/gait/gait-video-player";
 import { CapturePhotos } from "@/components/records/capture-photos";
 import { ConsentSign } from "@/components/records/consent-sign";
 import { OwnerCheckInCard } from "@/components/check-in/owner-check-in";
@@ -77,6 +79,7 @@ import {
   patientFileDescription,
   patientFileIsDownloadOnly,
   patientFileIsAudio,
+  patientFileIsVideo,
   patientFileIsEkoReport,
   EKO_REPORT_REVIEWED_DOCUMENT_TYPE,
   patientFileKind,
@@ -1181,6 +1184,17 @@ export default function PatientDetailPage() {
                 >
                   <HeartPulse className="mr-2 h-4 w-4" />
                   Cardiac workup
+                </Link>
+              </Button>
+            )}
+            {(session?.user?.role === "admin" ||
+              session?.user?.role === "veterinarian") && (
+              <Button variant="outline" size="sm" asChild>
+                <Link
+                  href={`/patients/${encodeURIComponent(patient.id)}/gait-plan`}
+                >
+                  <Footprints className="mr-2 h-4 w-4" />
+                  Gait video and PT plan
                 </Link>
               </Button>
             )}
@@ -3320,6 +3334,8 @@ function PatientFileRows({
             <div className="flex flex-wrap items-center gap-3">
               {patientFileIsAudio(file) ? (
                 <HeartPulse className="h-4 w-4 shrink-0 text-rose-500" />
+              ) : patientFileIsVideo(file) ? (
+                <Footprints className="h-4 w-4 shrink-0 text-primary" />
               ) : (
                 <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
               )}
@@ -3347,6 +3363,12 @@ function PatientFileRows({
               </div>
               {patientFileIsAudio(file) ? (
                 <HeartSoundPlayer fileUrl={file.fileUrl} fileName={file.fileName} />
+              ) : patientFileIsVideo(file) ? (
+                <GaitVideoPlayer
+                  fileUrl={file.fileUrl}
+                  fileName={file.fileName}
+                  className="basis-full mt-1 w-full max-w-md rounded-lg bg-black"
+                />
               ) : patientFileIsDownloadOnly(file) ? null : (
                 <a
                   href={file.fileUrl}
