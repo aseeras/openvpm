@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { lookupPoint, lookupTutorial } from "@/lib/acupuncture-map/lookup";
+import { lookupPoint, lookupTutorial, mentionedPoints, pictureKey } from "@/lib/acupuncture-map/lookup";
 import type { AgentTool, AgentToolContext } from "./tool-kit";
 
 /**
@@ -63,8 +63,10 @@ const lookupAcupuncturePoint: AgentTool = {
   },
 };
 
+export const GET_ACUPUNCTURE_TUTORIAL = "get_acupuncture_tutorial";
+
 const getAcupunctureTutorial: AgentTool = {
-  name: "get_acupuncture_tutorial",
+  name: GET_ACUPUNCTURE_TUTORIAL,
   description:
     "Get one of the acupuncture map's cited tutorials (thoracolumbar IVDD, cervical disc/neck pain, osteoarthritis, nausea and vomiting, " +
     "fear and stress, seizure support) for a dog: steps, the point plan, safety notes and sources. " +
@@ -105,18 +107,29 @@ const getAcupunctureTutorial: AgentTool = {
 
 export const ACUPUNCTURE_TOOLS: AgentTool[] = [lookupAcupuncturePoint, getAcupunctureTutorial];
 
+type ToolCallRecord = { name: string; result?: unknown; error?: string };
+
 /**
- * The last point the assistant looked up in a run, so the glasses can show
- * its picture on the lens. Null when no point was found.
+ * The lens picture for an answer, as a picture key (see `pictureKey`):
+ * a treatment plan the assistant fetched shows all of its points; otherwise
+ * the points it looked up; otherwise any points the answer names. Null when
+ * the answer is not about any drawn point.
  */
-export function lastLookedUpPoint(
-  toolCalls: ReadonlyArray<{ name: string; result?: unknown; error?: string }>,
-): string | null {
-  for (let i = toolCalls.length - 1; i >= 0; i -= 1) {
-    const call = toolCalls[i]!;
-    if (call.name !== LOOKUP_ACUPUNCTURE_POINT || call.error) continue;
-    const result = call.result as { found?: boolean; code?: unknown; notDrawn?: boolean } | undefined;
-    if (result?.found === true && typeof result.code === "string" && !result.notDrawn) return result.code;
+export function answerPicture(toolCalls: ReadonlyArray<ToolCallRecord>, answer = ""): string | null {
+  const planCodes: string[] = [];
+  const lookedUp: string[] = [];
+  for (const call of toolCalls) {
+    if (call.error) continue;
+    if (call.name === GET_ACUPUNCTURE_TUTORIAL) {
+      const result = call.result as { found?: boolean; plan?: Array<{ points?: unknown }> } | undefined;
+      if (result?.found !== true) continue;
+      for (const item of result.plan ?? []) {
+        if (Array.isArray(item.points)) planCodes.push(...item.points.filter((c): c is string => typeof c === "string"));
+      }
+    } else if (call.name === LOOKUP_ACUPUNCTURE_POINT) {
+      const result = call.result as { found?: boolean; code?: unknown; notDrawn?: boolean } | undefined;
+      if (result?.found === true && typeof result.code === "string" && !result.notDrawn) lookedUp.push(result.code);
+    }
   }
-  return null;
+  return pictureKey(planCodes) ?? pictureKey(lookedUp) ?? pictureKey(mentionedPoints(answer));
 }

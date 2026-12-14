@@ -213,8 +213,13 @@ final class GlassesMode {
             listen()
         case .capture(.doublePress, _, _):
             perform(.recordStop)
-        case .select, .nav, .back, .drag:
-            // Taps on the lens arrive through the display's own handler.
+        case .select:
+            // A tap on the touchpad while a card is on the lens. It usually
+            // reaches the card's own tap handler, but with a picture on the
+            // card it can arrive here instead; either way it means "talk".
+            GlassesLog.add("input: select")
+            listen()
+        case .nav, .back, .drag:
             break
         @unknown default:
             break
@@ -228,9 +233,14 @@ final class GlassesMode {
         guard state.active, !state.listening, !state.busy else { return }
         state.listening = true
         state.heard = nil
+        // Show "Listening..." without waiting for the lens: if the lens is
+        // slow (still receiving a picture), the vet's words must not be lost.
+        let lens = self.lens
+        Task { @MainActor in await lens?.show(title: "Listening...", body: nil) }
         Task { @MainActor in
-            await lens?.show(title: "Listening...", body: nil)
-            let heard = await speech.transcribeOnce()
+            let result = await withTimeout(30) { await self.speech.transcribeOnce() }
+            if result == nil { speech.cancel() } // stop a listen that never ended
+            let heard = result ?? nil
             state.listening = false
             guard let heard, !heard.isEmpty else {
                 await show(reply: "I didn't catch that. Hold the capture button and try again.",
@@ -255,10 +265,25 @@ final class GlassesMode {
             state.busy = true
             await lens?.show(title: command.workingTitle, body: state.heard)
             replyPicture = nil
-            let reply = await answer(command)
+            // Nothing may keep glasses mode busy for good: a page that
+            // never answers (the phone locked, the web view suspended) or a
+            // lens update that never returns would otherwise block every
+            // later request.
+            let reply = await withTimeout(Self.answerSeconds(command)) { await self.answer(command) }
+                ?? "That took too long. Check the phone, then try again."
             state.busy = false
             await show(reply: reply, speak: reply)
             replyPicture = nil
+        }
+    }
+
+    /// How long one request may take before glasses mode gives up on it.
+    /// Taking a photo or confirming a change waits on the vet, so those get longer.
+    private static func answerSeconds(_ command: GlassesCommand) -> Double {
+        switch command {
+        case .photo, .recordStart, .recordStop: return 90
+        case .ask: return 120
+        case .turnOff: return 10
         }
     }
 
@@ -276,8 +301,11 @@ final class GlassesMode {
         case .ask(let question):
             let context = pageContext?() ?? [:]
             let first = await ClinicAssistant.reply(to: question, context: context, confirm: true)
-            if let code = first.acupoint, lens != nil, let image = await acupointPicture?(code) {
-                replyPicture = (title: code, image: image)
+            // The page draws the picture; if it can't within a few seconds
+            // (for example the phone is locked), answer without it.
+            if let code = first.acupoint, lens != nil, let draw = acupointPicture,
+               let image = await withTimeout(5, { await draw(code) }) ?? nil {
+                replyPicture = (title: code.contains("+") ? "Points to use" : code, image: image)
             }
             guard first.needsApproval else { return first.answer }
             return await confirmChange(question: question, proposal: first.answer, context: context)
@@ -411,6 +439,19 @@ final class GlassesLens {
         return true
     }
 
+    private static func shrink(_ image: UIImage, to side: CGFloat) -> UIImage {
+        let size = image.size
+        guard size.width > side || size.height > side else { return image }
+        let scale = side / max(size.width, size.height)
+        let target = CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: target, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: target))
+        }
+    }
+
     func detach() {
         display?.stop()
         display = nil
@@ -425,9 +466,15 @@ final class GlassesLens {
         guard let display else { return }
         let heading = title ?? "ZenPaws"
         let limit = image == nil ? 400 : 140
+        // Smaller pictures cross Bluetooth faster; the lens is 600 x 600 and
+        // the picture shares it with text.
+        let image = image.map { Self.shrink($0, to: 440) }
         let text = body.map { $0.count > limit ? String($0.prefix(limit - 3)) + "..." : $0 }
         let tap = onTap ?? {}
-        do {
+        // A lens update that never returns (Bluetooth trouble, a picture
+        // too big to send) must not hold up the spoken answer.
+        let sent = await withTimeout(8) { () async -> Bool in
+          do {
             try await display.send(
                 FlexBox(direction: .column, spacing: 8) {
                     Text(heading, style: .heading)
@@ -444,9 +491,13 @@ final class GlassesLens {
                 .background(.card)
                 .onTap(tap)
             )
-        } catch {
+            return true
+          } catch {
             NSLog("[glasses] Lens update failed: \(MetaGlasses.describe(error))")
+            return false
+          }
         }
+        if sent == nil { GlassesLog.add("lens update timed out (picture: \(image != nil))") }
     }
 }
 
@@ -530,9 +581,20 @@ final class GlassesSpeech: NSObject, AVSpeechSynthesizerDelegate {
         if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
         let utterance = AVSpeechUtterance(string: trimmed)
         utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
-        await withCheckedContinuation { continuation in
-            speaking[ObjectIdentifier(utterance)] = continuation
-            synthesizer.speak(utterance)
+        let id = ObjectIdentifier(utterance)
+        // About 15 characters a second; if the synthesizer never reports
+        // the end (an audio route change), stop waiting and stop it.
+        let limit = 10 + Double(trimmed.count) / 12
+        let finished = await withTimeout(limit) { () async -> Bool in
+            await withCheckedContinuation { continuation in
+                self.speaking[id] = continuation
+                self.synthesizer.speak(utterance)
+            }
+            return true
+        }
+        if finished == nil {
+            speaking.removeValue(forKey: id)?.resume()
+            if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
         }
     }
 
@@ -657,5 +719,38 @@ private final class Listening {
         silenceTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
             Task { @MainActor in self?.finish() }
         }
+    }
+}
+
+/// Runs `operation` and returns its result, or nil if it hasn't finished
+/// after `seconds`. The operation keeps running in the background, but the
+/// caller moves on: used so one stuck step can't freeze glasses mode.
+@MainActor
+func withTimeout<T>(_ seconds: Double, _ operation: @escaping @MainActor () async -> T) async -> T? {
+    await withCheckedContinuation { (continuation: CheckedContinuation<T?, Never>) in
+        let once = OnceValue<T?>(continuation)
+        Task { @MainActor in once.finish(await operation()) }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            once.finish(nil)
+        }
+    }
+}
+
+/// Resumes a continuation exactly once.
+private final class OnceValue<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<T, Never>?
+
+    init(_ continuation: CheckedContinuation<T, Never>) {
+        self.continuation = continuation
+    }
+
+    func finish(_ value: T) {
+        lock.lock()
+        let pending = continuation
+        continuation = nil
+        lock.unlock()
+        pending?.resume(returning: value)
     }
 }

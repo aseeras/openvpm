@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { MAP_POINTS } from "../points";
-import { lookupPoint, lookupTutorial, resolvePoint, resolveTutorial } from "../lookup";
+import { lookupPoint, lookupTutorial, pictureKey, pictureKeyCodes, resolvePoint, resolveTutorial } from "../lookup";
 import { AcupointPicture, acupointFrame } from "@/components/acupuncture/acupoint-picture";
-import { ACUPUNCTURE_TOOLS, lastLookedUpPoint } from "@/lib/agent/acupuncture-tools";
+import { ACUPUNCTURE_TOOLS, answerPicture } from "@/lib/agent/acupuncture-tools";
 import { AGENT_TOOLS } from "@/lib/agent/tools";
 import type { AgentToolContext } from "@/lib/agent/tool-kit";
 
@@ -146,15 +146,42 @@ describe("assistant tools", () => {
     await expect(lookup.execute({ point: "ST-36" }, ctx("receptionist"))).rejects.toThrow(/veterinarians/);
   });
 
-  it("pick the last drawn point looked up for the lens", () => {
+  it("picture the points an answer is about on the lens", () => {
     expect(
-      lastLookedUpPoint([
-        { name: "lookup_acupuncture_point", result: { found: true, code: "GV-20" } },
+      answerPicture([
         { name: "lookup_acupuncture_point", result: { found: true, code: "ST-36" } },
         { name: "lookup_acupuncture_point", result: { found: true, code: "TH-14", notDrawn: true } },
         { name: "lookup_acupuncture_point", error: "nope" },
       ]),
     ).toBe("ST-36");
-    expect(lastLookedUpPoint([{ name: "get_my_day", result: {} }])).toBeNull();
+    expect(
+      answerPicture([
+        { name: "lookup_acupuncture_point", result: { found: true, code: "ST-36" } },
+        { name: "lookup_acupuncture_point", result: { found: true, code: "GB-30" } },
+      ]),
+    ).toBe("ST-36+GB-30");
+    // A treatment plan wins over single lookups and shows all of its drawn points.
+    const plan = lookupTutorial("hip arthritis");
+    if (!plan.found) throw new Error("no plan");
+    const key = answerPicture([
+      { name: "lookup_acupuncture_point", result: { found: true, code: "ST-36" } },
+      { name: "get_acupuncture_tutorial", result: plan },
+    ]);
+    expect(key).toContain("+");
+    expect(pictureKeyCodes(key!).length).toBeGreaterThan(1);
+    // No tool used: points the answer names.
+    expect(answerPicture([], "Try Bai Hui and ST 36, then GB-30.")).toBe("Bai-hui+ST-36+GB-30");
+    expect(answerPicture([{ name: "get_my_day", result: {} }], "You have three visits.")).toBeNull();
+  });
+
+  it("draw a plan picture with every point circled or named", () => {
+    const plan = lookupTutorial("thoracolumbar IVDD");
+    if (!plan.found) throw new Error("no plan");
+    const key = pictureKey(plan.plan.flatMap((p) => p.points))!;
+    const frame = acupointFrame(key)!;
+    expect(frame).not.toBeNull();
+    expect([...frame.codes, ...frame.elsewhere].sort()).toEqual(pictureKeyCodes(key).sort());
+    const svg = renderToStaticMarkup(createElement(AcupointPicture, { code: key }));
+    for (const code of frame.codes) expect(svg).toContain(`>${code}<`);
   });
 });

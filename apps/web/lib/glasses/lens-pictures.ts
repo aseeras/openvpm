@@ -13,8 +13,63 @@
 export const GLASSES_PICTURES_GLOBAL = "zenpawsGlassesPictures";
 
 export type GlassesPictures = {
+  /** A point code ("ST-36") or several joined with "+" ("BL-23+GB-30"). */
   acupoint: (code: string) => Promise<string | null>;
+  /**
+   * Every point that has a picture, and a version that changes whenever the
+   * points or drawings change. The iPhone app draws them all ahead of time
+   * and keeps them, so the lens can show a point with the phone locked.
+   */
+  acupointCatalog: () => Promise<{ version: string; codes: string[] }>;
 };
+
+/** Bump when the lens picture's drawing changes. */
+const PICTURE_STYLE = "lens-2";
+
+/** A short, stable hash (djb2) for the catalog version. */
+export function shortHash(text: string): string {
+  let h = 5381;
+  for (let i = 0; i < text.length; i += 1) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}
+
+export async function acupointCatalog(): Promise<{ version: string; codes: string[] }> {
+  const [{ MAP_POINTS }, picture, plans] = await Promise.all([
+    import("@/lib/acupuncture-map/points"),
+    import("@/components/acupuncture/acupoint-picture"),
+    tutorialPictureKeys(),
+  ]);
+  const single = MAP_POINTS.map((p) => p.code).filter((code) => picture.acupointFrame(code) !== null);
+  const codes = [...single, ...plans.filter((key) => !single.includes(key))];
+  const fingerprint = JSON.stringify([
+    MAP_POINTS.map((p) => [p.code, p.marks, Boolean(p.locationSource)]),
+    plans,
+  ]);
+  return { version: `${PICTURE_STYLE}-${shortHash(fingerprint)}`, codes };
+}
+
+/**
+ * The picture keys of every treatment plan the assistant can read out (each
+ * tutorial, for each dog size and age), so plan pictures are drawn ahead too.
+ */
+export async function tutorialPictureKeys(): Promise<string[]> {
+  const [{ TUTORIALS }, { lookupTutorial, pictureKey }] = await Promise.all([
+    import("@/lib/acupuncture-map/tutorials"),
+    import("@/lib/acupuncture-map/lookup"),
+  ]);
+  const keys = new Set<string>();
+  for (const t of TUTORIALS) {
+    for (const size of ["toy", "small", "medium", "large", "giant"] as const) {
+      for (const age of ["young", "adult", "senior"] as const) {
+        const result = lookupTutorial(t.id, { size, age });
+        if (!result.found) continue;
+        const key = pictureKey(result.plan.flatMap((item) => item.points));
+        if (key) keys.add(key);
+      }
+    }
+  }
+  return [...keys];
+}
 
 export type GlassesPicturesTarget = {
   [GLASSES_PICTURES_GLOBAL]?: GlassesPictures;
@@ -59,7 +114,7 @@ export async function renderAcupointPicture(code: string): Promise<string | null
 export function installGlassesPictures(
   target: GlassesPicturesTarget = window as unknown as GlassesPicturesTarget,
 ): () => void {
-  const pictures: GlassesPictures = { acupoint: renderAcupointPicture };
+  const pictures: GlassesPictures = { acupoint: renderAcupointPicture, acupointCatalog };
   target[GLASSES_PICTURES_GLOBAL] = pictures;
   return () => {
     if (target[GLASSES_PICTURES_GLOBAL] === pictures) delete target[GLASSES_PICTURES_GLOBAL];
