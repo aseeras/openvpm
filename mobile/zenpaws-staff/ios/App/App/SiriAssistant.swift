@@ -25,6 +25,9 @@ enum ClinicAssistant {
     struct Reply {
         let answer: String
         let needsApproval: Bool
+        /// The acupuncture point the answer is about ("ST-36"), so glasses
+        /// with a display can show its picture.
+        var acupoint: String? = nil
     }
 
     static func reply(
@@ -63,7 +66,8 @@ enum ClinicAssistant {
             if let body = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                let answer = body["answer"] as? String,
                !answer.isEmpty {
-                return Reply(answer: answer, needsApproval: body["needsApproval"] as? Bool == true)
+                let acupoint = (body["acupoint"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                return Reply(answer: answer, needsApproval: body["needsApproval"] as? Bool == true, acupoint: acupoint)
             }
             return Reply(answer: "I couldn't get an answer. Try again in the app.", needsApproval: false)
         } catch {

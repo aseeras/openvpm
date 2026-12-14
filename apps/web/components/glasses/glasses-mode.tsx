@@ -20,6 +20,7 @@ import {
   type GlassesModeState,
 } from "@/lib/glasses/native-glasses";
 import { useGlassesAction } from "@/lib/glasses/page-actions";
+import { installGlassesPictures } from "@/lib/glasses/lens-pictures";
 import { uploadClinicalPhoto } from "@/lib/glasses/upload-photo";
 
 /**
@@ -49,7 +50,13 @@ export function GlassesMode() {
     const onChange = (event: Event) =>
       setState(readGlassesModeState((event as CustomEvent).detail));
     window.addEventListener(GLASSES_MODE_EVENT, onChange);
-    return () => window.removeEventListener(GLASSES_MODE_EVENT, onChange);
+    // Pictures for the lens of Display glasses, such as an acupuncture
+    // point the assistant was just asked about.
+    const removePictures = installGlassesPictures();
+    return () => {
+      window.removeEventListener(GLASSES_MODE_EVENT, onChange);
+      removePictures();
+    };
   }, []);
 
   // Any page: the capture button saves a clinical photo to the patient on
