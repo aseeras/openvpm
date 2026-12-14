@@ -15,6 +15,9 @@ import MWDATInputs
 /// - Requests: "record visit", "stop recording", "take a photo", "turn off
 ///   glasses", or any question for the clinic assistant, which already knows
 ///   the patient or visit that is open in the app.
+/// - "Look at this dog..." (or any question about "this dog"): the glasses
+///   take a photo and the assistant answers with the photo in view, for
+///   example acupuncture advice for the dog in front of the vet.
 /// - Replies are spoken in the glasses and, on glasses with a display, shown
 ///   on the lens. A question about an acupuncture point ("where is ST-36?")
 ///   also shows the map's close-up of that point on the lens.
@@ -283,6 +286,7 @@ final class GlassesMode {
         switch command {
         case .photo, .recordStart, .recordStop: return 90
         case .ask: return 120
+        case .look: return 150
         case .turnOff: return 10
         }
     }
@@ -298,6 +302,8 @@ final class GlassesMode {
         case .recordStop:
             return await runPageAction?("recordStop")
                 ?? "Nothing is recording on the open page."
+        case .look(let question):
+            return await look(question)
         case .ask(let question):
             let context = pageContext?() ?? [:]
             let first = await ClinicAssistant.reply(to: question, context: context, confirm: true)
@@ -312,6 +318,50 @@ final class GlassesMode {
         case .turnOff:
             return "ZenPaws is off."
         }
+    }
+
+    /// "Look at this dog...": a photo from the glasses' camera goes to the
+    /// assistant with the question, so the advice fits the dog in front of
+    /// the vet. The photo is only sent with the question, not saved to the
+    /// chart.
+    private func look(_ question: String) async -> String {
+        guard linked else {
+            return "The glasses camera isn't connected, so I can't look. Ask again without looking, or reconnect the glasses."
+        }
+        await lens?.show(title: "Looking...", body: question)
+        let photo: Data
+        do {
+            let taken = try await GlassesCamera.shared.takePhoto()
+            photo = Self.forAssistant(taken) ?? taken
+        } catch let failure as GlassesFailure {
+            return failure.message
+        } catch {
+            return "The glasses couldn't take the photo. Try again."
+        }
+        await lens?.show(title: "Thinking...", body: question)
+        let context = pageContext?() ?? [:]
+        let reply = await ClinicAssistant.reply(to: question, context: context, confirm: true, photo: photo)
+        if let code = reply.acupoint, lens != nil, let draw = acupointPicture,
+           let image = await withTimeout(5, { await draw(code) }) ?? nil {
+            replyPicture = (title: code, image: image)
+        }
+        // Looking never saves anything; a change would need its own request.
+        return reply.answer
+    }
+
+    /// Photos for the assistant are 1280 px on the long side: enough to see
+    /// the dog, small enough to send quickly.
+    private static func forAssistant(_ jpeg: Data) -> Data? {
+        guard let image = UIImage(data: jpeg) else { return nil }
+        let longest = max(image.size.width, image.size.height)
+        guard longest > 1280 else { return jpeg }
+        let scale = 1280 / longest
+        let size = CGSize(width: (image.size.width * scale).rounded(), height: (image.size.height * scale).rounded())
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }.jpegData(compressionQuality: 0.8)
     }
 
     /// The assistant wants to save something: read out what, and save it
@@ -368,6 +418,8 @@ enum GlassesCommand {
     case recordStart
     case recordStop
     case turnOff
+    /// A question about what the vet is looking at: send a glasses photo.
+    case look(String)
     case ask(String)
 
     init(_ heard: String) {
@@ -384,6 +436,9 @@ enum GlassesCommand {
             self = .photo
         } else if has("turn off glasses", "stop glasses", "exit glasses", "glasses off", "turn off zenpaws", "stop zenpaws") {
             self = .turnOff
+        } else if has("look at", "take a look", "have a look", "what do you see", "what can you see",
+                       "looking at", "see this", "this dog", "this cat", "this puppy", "this kitten") {
+            self = .look(heard)
         } else {
             self = .ask(heard)
         }
@@ -396,6 +451,7 @@ enum GlassesCommand {
         case .recordStop: return "Stopping the recording..."
         case .turnOff: return "Turning off..."
         case .ask: return "Thinking..."
+        case .look: return "Looking..."
         }
     }
 }

@@ -35,7 +35,8 @@ enum ClinicAssistant {
         context: [String: String] = [:],
         confirm: Bool = false,
         approved: Bool = false,
-        history: [(role: String, content: String)] = []
+        history: [(role: String, content: String)] = [],
+        photo: Data? = nil
     ) async -> Reply {
         let cookies = await signInCookies()
         guard !cookies.isEmpty else {
@@ -44,7 +45,7 @@ enum ClinicAssistant {
 
         var request = URLRequest(url: baseURL.appendingPathComponent("api/assistant/ask"))
         request.httpMethod = "POST"
-        request.timeoutInterval = 45
+        request.timeoutInterval = photo == nil ? 45 : 75
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(baseURL.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")),
                          forHTTPHeaderField: "Origin")
@@ -55,6 +56,7 @@ enum ClinicAssistant {
         var body: [String: Any] = ["question": question]
         if !context.isEmpty { body["context"] = context }
         if confirm { body["confirm"] = true }
+        if let photo { body["photo"] = photo.base64EncodedString() }
         if approved {
             body["approved"] = true
             body["history"] = history.map { ["role": $0.role, "content": $0.content] }

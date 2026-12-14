@@ -20,7 +20,11 @@ import {
   AgentRateLimitedError,
   AgentRecoveryHoldError,
 } from "@/lib/agent";
-import { AGENT_INSTRUCTION_MAX_LENGTH } from "@/lib/agent/policy";
+import {
+  AGENT_INSTRUCTION_MAX_LENGTH,
+  AGENT_PHOTO_MAX_BASE64,
+  isBase64Jpeg,
+} from "@/lib/agent/policy";
 import {
   MORNING_BRIEFING_ROLES,
   morningBriefingFromSettings,
@@ -216,6 +220,13 @@ export const agentRouter = createRouter({
             appointmentId: z.string().guid().optional(),
           })
           .optional(),
+        // A JPEG photo (base64) of what the clinician is looking at, from
+        // smart glasses. Checked to be a JPEG before it reaches the model.
+        photo: z
+          .string()
+          .max(AGENT_PHOTO_MAX_BASE64)
+          .refine(isBase64Jpeg, "Photo must be a JPEG")
+          .optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -225,13 +236,14 @@ export const agentRouter = createRouter({
           instruction: input.instruction,
           allowWrites: input.allowWrites,
           history: input.history,
-          hints: input.voice
-            ? {
-                ...input.context,
-                voice: true,
-                voiceApproval: input.voiceApproval === true,
-              }
-            : input.context,
+          photo: input.photo,
+          hints: {
+            ...input.context,
+            ...(input.voice
+              ? { voice: true, voiceApproval: input.voiceApproval === true }
+              : {}),
+            ...(input.photo ? { photo: true } : {}),
+          },
           context: {
             db: ctx.db,
             practiceId: ctx.practiceId,
