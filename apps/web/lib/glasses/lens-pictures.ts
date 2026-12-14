@@ -14,7 +14,33 @@ export const GLASSES_PICTURES_GLOBAL = "zenpawsGlassesPictures";
 
 export type GlassesPictures = {
   acupoint: (code: string) => Promise<string | null>;
+  /**
+   * Every point that has a picture, and a version that changes whenever the
+   * points or drawings change. The iPhone app draws them all ahead of time
+   * and keeps them, so the lens can show a point with the phone locked.
+   */
+  acupointCatalog: () => Promise<{ version: string; codes: string[] }>;
 };
+
+/** Bump when the lens picture's drawing changes. */
+const PICTURE_STYLE = "lens-1";
+
+/** A short, stable hash (djb2) for the catalog version. */
+export function shortHash(text: string): string {
+  let h = 5381;
+  for (let i = 0; i < text.length; i += 1) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}
+
+export async function acupointCatalog(): Promise<{ version: string; codes: string[] }> {
+  const [{ MAP_POINTS }, picture] = await Promise.all([
+    import("@/lib/acupuncture-map/points"),
+    import("@/components/acupuncture/acupoint-picture"),
+  ]);
+  const codes = MAP_POINTS.map((p) => p.code).filter((code) => picture.acupointFrame(code) !== null);
+  const fingerprint = JSON.stringify(MAP_POINTS.map((p) => [p.code, p.marks, Boolean(p.locationSource)]));
+  return { version: `${PICTURE_STYLE}-${shortHash(fingerprint)}`, codes };
+}
 
 export type GlassesPicturesTarget = {
   [GLASSES_PICTURES_GLOBAL]?: GlassesPictures;
@@ -59,7 +85,7 @@ export async function renderAcupointPicture(code: string): Promise<string | null
 export function installGlassesPictures(
   target: GlassesPicturesTarget = window as unknown as GlassesPicturesTarget,
 ): () => void {
-  const pictures: GlassesPictures = { acupoint: renderAcupointPicture };
+  const pictures: GlassesPictures = { acupoint: renderAcupointPicture, acupointCatalog };
   target[GLASSES_PICTURES_GLOBAL] = pictures;
   return () => {
     if (target[GLASSES_PICTURES_GLOBAL] === pictures) delete target[GLASSES_PICTURES_GLOBAL];

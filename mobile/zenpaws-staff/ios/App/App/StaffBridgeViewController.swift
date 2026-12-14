@@ -30,6 +30,9 @@ class StaffBridgeViewController: CAPBridgeViewController {
         if GlassesMode.shared.state.active {
             sendGlassesState(GlassesMode.shared.state)
         }
+        // Draw the acupuncture lens pictures while the app is open, so the
+        // glasses can show them later with the phone locked.
+        warmAcupointPictures()
     }
 
     // MARK: Glasses mode
@@ -45,29 +48,73 @@ class StaffBridgeViewController: CAPBridgeViewController {
         mode.acupointPicture = { [weak self] code in await self?.acupointPicture(code) }
     }
 
-    /// Asks the page to draw an acupuncture point's close-up for the lens
-    /// (`window.zenpawsGlassesPictures`, see
-    /// `apps/web/lib/glasses/lens-pictures.ts`). Nil when the page can't,
-    /// for example before sign-in.
+    /// An acupuncture point's close-up for the lens. Pictures drawn ahead
+    /// of time (see `warmAcupointPictures`) work with the phone locked;
+    /// otherwise the open page draws it, which only works while the app is
+    /// on screen.
     private func acupointPicture(_ code: String) async -> UIImage? {
+        if let saved = AcupointPictures.shared.image(for: code) { return saved }
+        guard UIApplication.shared.applicationState == .active else { return nil }
+        guard let base64 = await runPictureScript(
+            "return await pictures.acupoint(code);", arguments: ["code": code]
+        ) as? String, let data = Data(base64Encoded: base64), let image = UIImage(data: data) else { return nil }
+        return image
+    }
+
+    private var warming = false
+
+    /// Draws every point's lens picture once per version of the map and
+    /// keeps them on the phone (`AcupointPictures`). Runs in the background
+    /// a page at a time; only signed-in staff pages offer the drawings.
+    private func warmAcupointPictures() {
+        guard !warming, UIApplication.shared.applicationState == .active else { return }
+        warming = true
+        Task { @MainActor in
+            defer { warming = false }
+            // The page's React code installs the drawings shortly after load.
+            var catalog: [String: Any]?
+            for _ in 0..<10 {
+                catalog = await runPictureScript("return await pictures.acupointCatalog();", arguments: [:]) as? [String: Any]
+                if catalog != nil { break }
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+            guard let catalog,
+                  let version = catalog["version"] as? String,
+                  let codes = catalog["codes"] as? [String] else { return }
+            let store = AcupointPictures.shared
+            store.use(version: version)
+            for code in codes where !store.has(code) {
+                guard UIApplication.shared.applicationState == .active else { return }
+                guard let base64 = await runPictureScript(
+                    "return await pictures.acupoint(code);", arguments: ["code": code]
+                ) as? String, let data = Data(base64Encoded: base64) else { continue }
+                store.save(data, for: code)
+            }
+            GlassesLog.add("acupuncture lens pictures ready: \(codes.count) (\(version))")
+        }
+    }
+
+    /// Runs `script` with `pictures` bound to `window.zenpawsGlassesPictures`
+    /// (see `apps/web/lib/glasses/lens-pictures.ts`). Nil when the page has
+    /// no drawings, fails, or takes longer than 8 seconds.
+    private func runPictureScript(_ body: String, arguments: [String: Any]) async -> Any? {
         guard let webView = webView else { return nil }
         let script = """
         const pictures = window.zenpawsGlassesPictures;
-        if (!pictures || typeof pictures.acupoint !== "function") return null;
-        return await pictures.acupoint(code);
+        if (!pictures) return null;
+        \(body)
         """
-        let base64: String? = await withCheckedContinuation { continuation in
-            webView.callAsyncJavaScript(script, arguments: ["code": code], in: nil, in: .page) { result in
-                switch result {
-                case .success(let value):
-                    continuation.resume(returning: value as? String)
-                case .failure:
-                    continuation.resume(returning: nil)
+        let result: Any?? = await withTimeout(8) {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Any?, Never>) in
+                webView.callAsyncJavaScript(script, arguments: arguments, in: nil, in: .page) { result in
+                    switch result {
+                    case .success(let value): continuation.resume(returning: value)
+                    case .failure: continuation.resume(returning: nil)
+                    }
                 }
             }
         }
-        guard let base64, let data = Data(base64Encoded: base64) else { return nil }
-        return UIImage(data: data)
+        return result ?? nil
     }
 
     private func sendGlassesState(_ state: GlassesMode.State) {
@@ -376,5 +423,66 @@ extension StaffAppleSignInPlugin: ASAuthorizationControllerDelegate {
 extension StaffAppleSignInPlugin: ASAuthorizationControllerPresentationContextProviding {
     public func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
         return bridge?.viewController?.view.window ?? ASPresentationAnchor()
+    }
+}
+
+/// Acupuncture lens pictures kept on the phone, one folder per version of
+/// the map, so the glasses can show a point while the phone is locked.
+@MainActor
+final class AcupointPictures {
+    static let shared = AcupointPictures()
+
+    private let root: URL? = FileManager.default
+        .urls(for: .cachesDirectory, in: .userDomainMask).first?
+        .appendingPathComponent("acupoint-pictures", isDirectory: true)
+    private var folder: URL?
+    private var memory: [String: UIImage] = [:]
+    private static let versionKey = "acupointPicturesVersion"
+
+    private init() {
+        if let version = UserDefaults.standard.string(forKey: Self.versionKey) {
+            folder = root?.appendingPathComponent(Self.safe(version), isDirectory: true)
+        }
+    }
+
+    /// Switches to `version`, removing pictures from older versions.
+    func use(version: String) {
+        guard let root else { return }
+        let target = root.appendingPathComponent(Self.safe(version), isDirectory: true)
+        if folder != target {
+            memory.removeAll()
+            if let old = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
+                for url in old where url != target { try? FileManager.default.removeItem(at: url) }
+            }
+            folder = target
+            UserDefaults.standard.set(version, forKey: Self.versionKey)
+        }
+        try? FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+    }
+
+    func has(_ code: String) -> Bool {
+        guard let url = file(for: code) else { return false }
+        return FileManager.default.fileExists(atPath: url.path)
+    }
+
+    func save(_ png: Data, for code: String) {
+        guard let url = file(for: code) else { return }
+        try? png.write(to: url, options: .atomic)
+    }
+
+    func image(for code: String) -> UIImage? {
+        if let cached = memory[code] { return cached }
+        guard let url = file(for: code), let data = try? Data(contentsOf: url),
+              let image = UIImage(data: data) else { return nil }
+        memory[code] = image
+        return image
+    }
+
+    private func file(for code: String) -> URL? {
+        folder?.appendingPathComponent(Self.safe(code) + ".png")
+    }
+
+    private static func safe(_ name: String) -> String {
+        String(name.map { $0.isLetter || $0.isNumber || $0 == "-" ? $0 : "_" })
     }
 }

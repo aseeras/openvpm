@@ -213,8 +213,13 @@ final class GlassesMode {
             listen()
         case .capture(.doublePress, _, _):
             perform(.recordStop)
-        case .select, .nav, .back, .drag:
-            // Taps on the lens arrive through the display's own handler.
+        case .select:
+            // A tap on the touchpad while a card is on the lens. It usually
+            // reaches the card's own tap handler, but with a picture on the
+            // card it can arrive here instead; either way it means "talk".
+            GlassesLog.add("input: select")
+            listen()
+        case .nav, .back, .drag:
             break
         @unknown default:
             break
@@ -228,8 +233,11 @@ final class GlassesMode {
         guard state.active, !state.listening, !state.busy else { return }
         state.listening = true
         state.heard = nil
+        // Show "Listening..." without waiting for the lens: if the lens is
+        // slow (still receiving a picture), the vet's words must not be lost.
+        let lens = self.lens
+        Task { @MainActor in await lens?.show(title: "Listening...", body: nil) }
         Task { @MainActor in
-            await lens?.show(title: "Listening...", body: nil)
             let result = await withTimeout(30) { await self.speech.transcribeOnce() }
             if result == nil { speech.cancel() } // stop a listen that never ended
             let heard = result ?? nil
@@ -431,6 +439,19 @@ final class GlassesLens {
         return true
     }
 
+    private static func shrink(_ image: UIImage, to side: CGFloat) -> UIImage {
+        let size = image.size
+        guard size.width > side || size.height > side else { return image }
+        let scale = side / max(size.width, size.height)
+        let target = CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: target, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: target))
+        }
+    }
+
     func detach() {
         display?.stop()
         display = nil
@@ -445,6 +466,9 @@ final class GlassesLens {
         guard let display else { return }
         let heading = title ?? "ZenPaws"
         let limit = image == nil ? 400 : 140
+        // Smaller pictures cross Bluetooth faster; the lens is 600 x 600 and
+        // the picture shares it with text.
+        let image = image.map { Self.shrink($0, to: 440) }
         let text = body.map { $0.count > limit ? String($0.prefix(limit - 3)) + "..." : $0 }
         let tap = onTap ?? {}
         // A lens update that never returns (Bluetooth trouble, a picture
@@ -473,7 +497,7 @@ final class GlassesLens {
             return false
           }
         }
-        if sent == nil { NSLog("[glasses] Lens update timed out") }
+        if sent == nil { GlassesLog.add("lens update timed out (picture: \(image != nil))") }
     }
 }
 
