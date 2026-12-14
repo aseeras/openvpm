@@ -78,6 +78,7 @@ import {
   type AgentToolContext,
 } from "./tool-kit";
 import { VET_ASSISTANT_TOOLS } from "./vet-tools";
+import { ACUPUNCTURE_TOOLS } from "./acupuncture-tools";
 
 /**
  * The agent's "hands": typed tools that operate the practice's data, always
@@ -970,6 +971,7 @@ export const AGENT_TOOLS: AgentTool[] = [
   listTreatmentPlans,
   recordVitalSigns,
   ...VET_ASSISTANT_TOOLS,
+  ...ACUPUNCTURE_TOOLS,
 ];
 
 export function getTool(name: string): AgentTool | undefined {
