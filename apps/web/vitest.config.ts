@@ -2,6 +2,8 @@ import { resolve } from "path";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
+  // React 17+ JSX, so component files can be rendered in tests without importing React.
+  esbuild: { jsx: "automatic" },
   resolve: {
     // Mirror the tsconfig "@/*" -> "./*" path alias used across apps/web.
     alias: [{ find: /^@\//, replacement: resolve(__dirname, "./") + "/" }],

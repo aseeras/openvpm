@@ -42,6 +42,32 @@ class StaffBridgeViewController: CAPBridgeViewController {
         mode.onChange = { [weak self] state in self?.sendGlassesState(state) }
         mode.runPageAction = { [weak self] name in await self?.runGlassesAction(name) }
         mode.pageContext = { [weak self] in StaffBridgeViewController.glassesContext(for: self?.webView?.url) }
+        mode.acupointPicture = { [weak self] code in await self?.acupointPicture(code) }
+    }
+
+    /// Asks the page to draw an acupuncture point's close-up for the lens
+    /// (`window.zenpawsGlassesPictures`, see
+    /// `apps/web/lib/glasses/lens-pictures.ts`). Nil when the page can't,
+    /// for example before sign-in.
+    private func acupointPicture(_ code: String) async -> UIImage? {
+        guard let webView = webView else { return nil }
+        let script = """
+        const pictures = window.zenpawsGlassesPictures;
+        if (!pictures || typeof pictures.acupoint !== "function") return null;
+        return await pictures.acupoint(code);
+        """
+        let base64: String? = await withCheckedContinuation { continuation in
+            webView.callAsyncJavaScript(script, arguments: ["code": code], in: nil, in: .page) { result in
+                switch result {
+                case .success(let value):
+                    continuation.resume(returning: value as? String)
+                case .failure:
+                    continuation.resume(returning: nil)
+                }
+            }
+        }
+        guard let base64, let data = Data(base64Encoded: base64) else { return nil }
+        return UIImage(data: data)
     }
 
     private func sendGlassesState(_ state: GlassesMode.State) {

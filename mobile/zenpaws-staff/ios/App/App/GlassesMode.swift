@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import Speech
+import UIKit
 import MWDATCore
 import MWDATDisplay
 import MWDATInputs
@@ -15,7 +16,8 @@ import MWDATInputs
 ///   glasses", or any question for the clinic assistant, which already knows
 ///   the patient or visit that is open in the app.
 /// - Replies are spoken in the glasses and, on glasses with a display, shown
-///   on the lens.
+///   on the lens. A question about an acupuncture point ("where is ST-36?")
+///   also shows the map's close-up of that point on the lens.
 ///
 /// Speech is recognized on the phone (on-device when the phone supports it)
 /// from the glasses' Bluetooth microphone, and answers come from the same
@@ -62,6 +64,12 @@ final class GlassesMode {
     var runPageAction: ((String) async -> String?)?
     /// Set by the web view controller: the patient or visit on screen.
     var pageContext: (() -> [String: String])?
+    /// Set by the web view controller: draws an acupuncture point's
+    /// close-up for the lens ("ST-36"), or nil when the page can't.
+    var acupointPicture: ((String) async -> UIImage?)?
+
+    /// A picture to show with the next reply on the lens.
+    private var replyPicture: (title: String, image: UIImage)?
 
     private var inputs: Inputs?
     private var inputsTask: Task<Void, Never>?
@@ -246,9 +254,11 @@ final class GlassesMode {
         Task { @MainActor in
             state.busy = true
             await lens?.show(title: command.workingTitle, body: state.heard)
+            replyPicture = nil
             let reply = await answer(command)
             state.busy = false
             await show(reply: reply, speak: reply)
+            replyPicture = nil
         }
     }
 
@@ -266,6 +276,9 @@ final class GlassesMode {
         case .ask(let question):
             let context = pageContext?() ?? [:]
             let first = await ClinicAssistant.reply(to: question, context: context, confirm: true)
+            if let code = first.acupoint, lens != nil, let image = await acupointPicture?(code) {
+                replyPicture = (title: code, image: image)
+            }
             guard first.needsApproval else { return first.answer }
             return await confirmChange(question: question, proposal: first.answer, context: context)
         case .turnOff:
@@ -312,7 +325,11 @@ final class GlassesMode {
 
     private func show(reply: String, speak spoken: String) async {
         state.reply = reply
-        await lens?.show(title: nil, body: reply)
+        if let picture = replyPicture {
+            await lens?.show(title: picture.title, body: reply, image: picture.image)
+        } else {
+            await lens?.show(title: nil, body: reply)
+        }
         await speech.say(spoken)
     }
 }
@@ -401,15 +418,23 @@ final class GlassesLens {
     }
 
     /// Replaces what the lens shows. Tapping the card starts listening.
-    func show(title: String?, body: String?) async {
+    /// With an `image` (an acupuncture point's close-up), the picture takes
+    /// most of the lens and the text is cut to a line or two; the full
+    /// answer is still spoken.
+    func show(title: String?, body: String?, image: UIImage? = nil) async {
         guard let display else { return }
         let heading = title ?? "ZenPaws"
-        let text = body.map { $0.count > 400 ? String($0.prefix(397)) + "..." : $0 }
+        let limit = image == nil ? 400 : 140
+        let text = body.map { $0.count > limit ? String($0.prefix(limit - 3)) + "..." : $0 }
         let tap = onTap ?? {}
         do {
             try await display.send(
                 FlexBox(direction: .column, spacing: 8) {
                     Text(heading, style: .heading)
+                    if let image {
+                        Image(image: image, sizePreset: .fill, cornerRadius: .none)
+                            .flexGrow(1)
+                    }
                     if let text {
                         Text(text, style: .body)
                     }
