@@ -8,7 +8,7 @@ import { isSameOriginRequest } from "@/lib/request-origin";
 import { AGENT_INSTRUCTION_MAX_LENGTH } from "@/lib/agent/policy";
 import { spokenAnswer } from "@/lib/agent/spoken";
 import { WRITES_DISABLED_ERROR } from "@/lib/agent/runner";
-import { lastLookedUpPoint } from "@/lib/agent/acupuncture-tools";
+import { answerPicture } from "@/lib/agent/acupuncture-tools";
 
 /**
  * Voice entry point for the staff iPhone app's Siri actions and smart-glasses
@@ -70,8 +70,9 @@ function reply(
     {
       answer,
       ...(needsApproval ? { needsApproval } : {}),
-      // The acupuncture point the answer is about, so glasses with a display
-      // can show its picture on the lens.
+      // The acupuncture point or points the answer is about ("ST-36", or
+      // "BL-23+GB-30" for a plan), so glasses with a display can show them
+      // circled on the lens.
       ...(acupoint ? { acupoint } : {}),
     },
     { status, headers: NO_STORE },
@@ -119,7 +120,7 @@ export async function POST(req: NextRequest) {
       spokenAnswer(result.text) || "I don't have an answer for that.",
       200,
       needsApproval,
-      lastLookedUpPoint(result.toolCalls),
+      answerPicture(result.toolCalls, result.text),
     );
   } catch (error) {
     if (error instanceof TRPCError) {

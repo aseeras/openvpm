@@ -14,9 +14,11 @@ describe("lens pictures", () => {
     const a = await acupointCatalog();
     const b = await acupointCatalog();
     expect(a.version).toBe(b.version);
-    expect(a.version).toMatch(/^lens-1-[0-9a-z]+$/);
-    expect(a.codes).toHaveLength(MAP_POINTS.length);
+    expect(a.version).toMatch(/^lens-2-[0-9a-z]+$/);
+    expect(a.codes.filter((c) => !c.includes("+"))).toHaveLength(MAP_POINTS.length);
     expect(a.codes).toContain("ST-36");
+    // Treatment plans are drawn ahead too.
+    expect(a.codes.some((c) => c.includes("+"))).toBe(true);
   });
 
   it("hashes differently for different input", () => {

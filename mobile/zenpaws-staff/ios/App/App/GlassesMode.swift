@@ -305,7 +305,7 @@ final class GlassesMode {
             // (for example the phone is locked), answer without it.
             if let code = first.acupoint, lens != nil, let draw = acupointPicture,
                let image = await withTimeout(5, { await draw(code) }) ?? nil {
-                replyPicture = (title: code, image: image)
+                replyPicture = (title: code.contains("+") ? "Points to use" : code, image: image)
             }
             guard first.needsApproval else { return first.answer }
             return await confirmChange(question: question, proposal: first.answer, context: context)
