@@ -30,6 +30,7 @@ import {
   LogOut,
   Video,
   Dog,
+  Dumbbell,
 } from "lucide-react";
 import { PawMark } from "@/components/brand/paw-mark";
 import { StaffAppleConnect } from "@/components/auth/staff-apple-sign-in";
@@ -82,6 +83,12 @@ const navItems: {
     label: "Acupuncture map",
     icon: Dog,
     roles: ["admin", "veterinarian"],
+  },
+  {
+    href: "/home-exercises",
+    label: "Home exercises",
+    icon: Dumbbell,
+    roles: ["admin", "veterinarian", "technician"],
   },
   { href: "/billing", label: "Billing", icon: Receipt, roles: allRoles },
   { href: "/inventory", label: "Inventory", icon: Package, roles: allRoles },
