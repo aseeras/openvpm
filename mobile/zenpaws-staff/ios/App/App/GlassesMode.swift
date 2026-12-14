@@ -94,6 +94,8 @@ final class GlassesMode {
         defer { starting = false }
 
         try await speech.prepare()
+        // Save the sign-in now, while the phone is unlocked.
+        await ClinicAssistant.refreshSignInCookies()
         // Talking to the assistant only needs the glasses as a Bluetooth
         // headset, so glasses mode still starts when Meta's toolkit can't
         // reach them; only the capture button, the lens and glasses photos
@@ -529,6 +531,8 @@ final class GlassesSpeech: NSObject, AVSpeechSynthesizerDelegate {
     private var speaking: [ObjectIdentifier: CheckedContinuation<Void, Never>] = [:]
     private var engine: AVAudioEngine?
     private var finishListening: (@MainActor () -> Void)?
+    /// Keeps the app running with the phone locked while glasses mode is on.
+    private let keepAwake = KeepAwake()
 
     /// Silence after speech that ends a request.
     private static let silenceSeconds = 1.5
@@ -565,6 +569,7 @@ final class GlassesSpeech: NSObject, AVSpeechSynthesizerDelegate {
             if let glasses = audio.availableInputs?.first(where: { $0.portType == .bluetoothHFP }) {
                 try? audio.setPreferredInput(glasses)
             }
+            keepAwake.start()
         } catch {
             throw GlassesFailure(message: "Couldn't use the glasses' audio. Check they're connected to the phone over Bluetooth.")
         }
@@ -572,6 +577,7 @@ final class GlassesSpeech: NSObject, AVSpeechSynthesizerDelegate {
 
     /// Lets other apps' audio return to normal.
     func finish() {
+        keepAwake.stop()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
@@ -752,5 +758,60 @@ private final class OnceValue<T>: @unchecked Sendable {
         continuation = nil
         lock.unlock()
         pending?.resume(returning: value)
+    }
+}
+
+/// iOS suspends an app soon after the phone locks unless it is playing
+/// audio, and a suspended app can't hear the glasses' buttons or answer.
+/// While glasses mode is on this plays silence on a loop (the app has the
+/// audio background mode), so it keeps running until glasses mode is off.
+@MainActor
+final class KeepAwake {
+    private var player: AVAudioPlayer?
+    private var observer: NSObjectProtocol?
+
+    func start() {
+        if player == nil {
+            player = try? AVAudioPlayer(data: Self.silence())
+            player?.numberOfLoops = -1
+            player?.volume = 0
+        }
+        player?.play()
+        if observer == nil {
+            // A call or Siri interrupts audio; start again when it ends.
+            observer = NotificationCenter.default.addObserver(
+                forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
+            ) { [weak self] note in
+                let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+                guard raw == AVAudioSession.InterruptionType.ended.rawValue else { return }
+                Task { @MainActor in
+                    try? AVAudioSession.sharedInstance().setActive(true)
+                    self?.player?.play()
+                }
+            }
+        }
+        GlassesLog.add("keep awake: \(player?.isPlaying == true ? "on" : "failed")")
+    }
+
+    func stop() {
+        player?.stop()
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        observer = nil
+    }
+
+    /// One second of silent 8 kHz, 16-bit mono WAV.
+    private static func silence() -> Data {
+        let rate: UInt32 = 8000
+        let samples = Int(rate)
+        var data = Data()
+        func add<T: FixedWidthInteger>(_ value: T) { withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) } }
+        let bytes = UInt32(samples * 2)
+        data.append(contentsOf: Array("RIFF".utf8)); add(UInt32(36) + bytes)
+        data.append(contentsOf: Array("WAVE".utf8))
+        data.append(contentsOf: Array("fmt ".utf8)); add(UInt32(16)); add(UInt16(1)); add(UInt16(1))
+        add(rate); add(rate * 2); add(UInt16(2)); add(UInt16(16))
+        data.append(contentsOf: Array("data".utf8)); add(bytes)
+        data.append(Data(count: samples * 2))
+        return data
     }
 }
