@@ -164,9 +164,11 @@ function uploadRequest(
     patientId?: string;
     idempotencyKey?: string | null;
     contentLength?: number;
+    source?: string;
   } = {},
 ) {
   const formData = new FormData();
+  if (options.source) formData.append("source", options.source);
   formData.append(
     "file",
     options.file ?? new File([PNG_BYTES], "logo.png", { type: "image/png" }),
@@ -673,6 +675,31 @@ describe("patient document uploads", () => {
   it("rejects a renamed file whose bytes are not DICOM", async () => {
     mocks.selectResults.push([mocks.activeAccount()], [{ id: mocks.patientId }]);
     expect((await POST(request("documents", new File(["<html></html>"], "chest.dcm", { type: "" })))).status).toBe(400);
+    expect(mocks.reserveManagedUpload).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["an MP4 from the browser recorder", "gait-video.mp4", "video/mp4", [0, 0, 0, 0x20, ..."ftypisom"].map((c) => (typeof c === "number" ? c : c.charCodeAt(0)))],
+    ["a phone MOV", "IMG_0001.MOV", "video/quicktime", [0, 0, 0, 0x14, ..."ftypqt  "].map((c) => (typeof c === "number" ? c : c.charCodeAt(0)))],
+    ["a WebM recording with codecs", "gait-video.webm", "video/webm;codecs=vp8", [0x1a, 0x45, 0xdf, 0xa3, ..."\x42\x82\x84webm"].map((c) => (typeof c === "number" ? c : c.charCodeAt(0)))],
+  ])("accepts a gait video as %s", async (_label, name, type, head) => {
+    const bytes = new Uint8Array(64);
+    bytes.set(head as number[]);
+    mocks.selectResults.push([mocks.activeAccount()], [{ id: mocks.patientId }]);
+    const response = await POST(uploadRequest({ category: "documents", patientId: mocks.patientId, source: "gait_video", file: new File([bytes], name, { type }) }));
+    expect(response.status).toBe(201);
+    expect(mocks.reserveManagedUpload).toHaveBeenCalledWith(mocks.tx, expect.objectContaining({ category: "documents", source: "gait_video", mimeType: type.split(";")[0] }));
+  });
+
+  it("refuses videos without the gait video tag, and non-videos with it", async () => {
+    const mp4 = new Uint8Array(64);
+    mp4.set([0, 0, 0, 0x20, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
+    mocks.selectResults.push([mocks.activeAccount()], [{ id: mocks.patientId }]);
+    expect((await POST(uploadRequest({ category: "documents", patientId: mocks.patientId, file: new File([mp4], "a.mp4", { type: "video/mp4" }) }))).status).toBe(400);
+    mocks.selectResults.push([mocks.activeAccount()], [{ id: mocks.patientId }]);
+    expect((await POST(uploadRequest({ category: "documents", patientId: mocks.patientId, source: "gait_video", file: new File([PNG_BYTES], "a.mp4", { type: "video/mp4" }) }))).status).toBe(400);
+    mocks.selectResults.push([mocks.activeAccount()], [{ id: mocks.patientId }]);
+    expect((await POST(uploadRequest({ category: "patient-photos", patientId: mocks.patientId, source: "gait_video", file: new File([mp4], "a.mp4", { type: "video/mp4" }) }))).status).toBe(400);
     expect(mocks.reserveManagedUpload).not.toHaveBeenCalled();
   });
 
