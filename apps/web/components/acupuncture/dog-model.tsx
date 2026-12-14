@@ -10,7 +10,8 @@ import {
 } from "@/lib/acupuncture-map/points";
 import { normalizePointCode } from "@/lib/holistic/tcm-reference";
 import { cn } from "@/lib/utils";
-import { DorsalDog, LateralDog, MedialLegs, VentralDog } from "./dog-anatomy";
+import { meridiansForView } from "@/lib/acupuncture-map/meridians";
+import { DorsalDog, LateralDog, LookContext, MedialLegs, OuterLegs, VentralDog, type DogLook } from "./dog-anatomy";
 
 const FULL = { x: 0, y: 0, w: 1000, h: 600 };
 
@@ -28,6 +29,10 @@ export interface DogModelProps {
   showLandmarks?: boolean;
   /** Side view only: show the superficial muscles. */
   showMuscles?: boolean;
+  /** "chart": see-through dog with skeleton and channel lines; "model": white 3D model. */
+  look?: DogLook;
+  /** Draw the channel (meridian) lines. */
+  showMeridians?: boolean;
   onSelect?: (code: string) => void;
   className?: string;
 }
@@ -42,6 +47,8 @@ export function DogModel({
   showLabels = false,
   showLandmarks = true,
   showMuscles = false,
+  look = "chart",
+  showMeridians = true,
   onSelect,
   className,
 }: DogModelProps) {
@@ -82,6 +89,7 @@ export function DogModel({
         .filter((x) => x.marks.length > 0),
     [points, view],
   );
+  const meridians = useMemo(() => meridiansForView(view), [view]);
   const selectedKey = selected ? normalizePointCode(selected) : null;
   const hasHighlight = Boolean(highlighted && highlighted.size > 0);
   const scale = box.w / FULL.w; // keep dots the same size on screen when zoomed
@@ -126,10 +134,35 @@ export function DogModel({
           drag.current = null;
         }}
       >
+        <LookContext.Provider value={look}>
         {view === "lateral" && <LateralDog landmarks={showLandmarks} muscles={showMuscles} />}
+        {view === "legs" && <OuterLegs landmarks={showLandmarks} muscles={showMuscles} />}
         {view === "dorsal" && <DorsalDog landmarks={showLandmarks} />}
         {view === "medial" && <MedialLegs landmarks={showLandmarks} />}
         {view === "ventral" && <VentralDog landmarks={showLandmarks} />}
+        </LookContext.Provider>
+
+        {showMeridians && (
+          <g pointerEvents="none" opacity={hasHighlight ? 0.35 : 0.95}>
+            {meridians.map((m, i) => (
+              <path key={`c${i}`} d={m.d} fill="none" stroke="#ffffff" strokeOpacity={0.85} strokeWidth={5 * Math.max(0.55, scale)} strokeLinecap="round" strokeLinejoin="round" />
+            ))}
+            {meridians.map((m, i) => (
+              <path
+                key={`m${i}`}
+                d={m.d}
+                fill="none"
+                stroke={m.color}
+                strokeWidth={2.4 * Math.max(0.55, scale)}
+                strokeDasharray={m.dashed ? `${6 * Math.max(0.55, scale)} ${4 * Math.max(0.55, scale)}` : undefined}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <title>{`${CHANNEL_BY_ID.get(m.channel)?.label ?? m.channel} channel (general course)`}</title>
+              </path>
+            ))}
+          </g>
+        )}
 
         {ordered.map(({ p, marks, key }) => {
           const color = CHANNEL_BY_ID.get(p.channel)?.color ?? "#444";

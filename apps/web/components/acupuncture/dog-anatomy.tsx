@@ -12,7 +12,7 @@
  */
 
 import { createContext, useContext, useId, type ReactNode } from "react";
-import { DORSAL_SPINE, SPINE_LANDMARKS } from "@/lib/acupuncture-map/points";
+import { DORSAL_SPINE, LEG_WINDOWS, SPINE_LANDMARKS } from "@/lib/acupuncture-map/points";
 
 // A white, sculpted look, like a resin teaching model.
 const COAT_TOP = "#fdfbf7";
@@ -24,8 +24,26 @@ const DETAIL = "#a8957c";
 const EAR_PINK = "#f1cfc6";
 const DARK = "#3a2f25";
 const PAD = "#5b4a3b";
-const BONE = "#fffaf0";
-const BONE_LINE = "#9a8a73";
+const MODEL_BONE = "#fffaf0";
+const MODEL_BONE_LINE = "#9a8a73";
+
+/**
+ * Two looks: "chart" is a see-through dog with the skeleton showing, like a
+ * printed meridian chart; "model" is a white sculpted teaching model.
+ */
+export type DogLook = "chart" | "model";
+export const LookContext = createContext<DogLook>("chart");
+const useLook = () => useContext(LookContext);
+
+const CHART_SKIN = "#b4c4d2";
+const CHART_FAR = "#97abbe";
+const CHART_OUTLINE = "#5d7387";
+
+function useBoneColors() {
+  return useLook() === "chart"
+    ? { BONE: "#f3dfb2", BONE_LINE: "#b68d4c" }
+    : { BONE: MODEL_BONE, BONE_LINE: MODEL_BONE_LINE };
+}
 const LABEL = "#6f5f4a";
 
 type Pt = readonly [number, number];
@@ -87,6 +105,25 @@ function GroundShadow({ cx, cy, rx, ry = 10 }: { cx: number; cy: number; rx: num
 
 /** A filled shape with its outline drawn underneath so overlaps merge cleanly. */
 function Body({ paths, fill, filter }: { paths: string[]; fill: string; filter?: string }) {
+  const look = useLook();
+  if (look === "chart") {
+    // See-through skin: one flat tint for the whole group, so overlaps merge.
+    const tint = fill === FAR ? CHART_FAR : CHART_SKIN;
+    return (
+      <g strokeLinejoin="round" opacity={0.55}>
+        <g>
+          {paths.map((d, i) => (
+            <path key={i} d={d} fill={CHART_OUTLINE} stroke={CHART_OUTLINE} strokeWidth={3} />
+          ))}
+        </g>
+        <g>
+          {paths.map((d, i) => (
+            <path key={i} d={d} fill={tint} />
+          ))}
+        </g>
+      </g>
+    );
+  }
   return (
     <g strokeLinejoin="round" filter={filter ? `url(#${filter})` : undefined}>
       <g>
@@ -112,6 +149,7 @@ const GrooveContext = createContext<GrooveMode>("line");
  */
 function Grooves({ children }: { children: ReactNode }) {
   const id = `groove-${useId().replace(/:/g, "")}`;
+  if (useLook() === "chart") return <g pointerEvents="none" opacity={0.6}>{children}</g>;
   return (
     <g pointerEvents="none">
       <defs>
@@ -151,6 +189,7 @@ function Landmark({ x, y, label, anchor = "start", dy = -7 }: { x: number; y: nu
 
 /* A bone: a rounded shaft between two joints, with knobbed ends. */
 function LongBone({ a, b, w, ends = 1.5 }: { a: Pt; b: Pt; w: number; ends?: number }) {
+  const { BONE, BONE_LINE } = useBoneColors();
   const [x1, y1] = a;
   const [x2, y2] = b;
   return (
@@ -165,8 +204,9 @@ function LongBone({ a, b, w, ends = 1.5 }: { a: Pt; b: Pt; w: number; ends?: num
   );
 }
 
-function BonePath({ d, fill = BONE }: { d: string; fill?: string }) {
-  return <path d={d} fill={fill} stroke={BONE_LINE} strokeWidth={1.4} strokeLinejoin="round" />;
+function BonePath({ d, fill }: { d: string; fill?: string }) {
+  const { BONE, BONE_LINE } = useBoneColors();
+  return <path d={d} fill={fill ?? BONE} stroke={BONE_LINE} strokeWidth={1.4} strokeLinejoin="round" />;
 }
 
 function lerp(a: Pt, b: Pt, t: number): Pt {
@@ -236,6 +276,7 @@ const L_TAIL =
   "C 852 364 840 332 826 302 C 813 280 800 264 788 256 Z";
 
 function LateralSkeleton() {
+  const { BONE, BONE_LINE } = useBoneColors();
   const L = LATERAL;
   // Cervical vertebrae C1-C7 run below the crest of the neck.
   const cervical: Pt[] = Array.from({ length: 7 }, (_, i) => lerp([282, 168], [392, 234], i / 6));
@@ -258,7 +299,7 @@ function LateralSkeleton() {
     return `M ${x} ${y + 4} C ${back} ${midY - 40} ${back} ${midY + 30} ${endX} ${bottom}`;
   });
   return (
-    <g opacity={0.72} pointerEvents="none">
+    <g opacity={useLook() === "chart" ? 0.95 : 0.72} pointerEvents="none">
       {/* skull and jaw */}
       <BonePath d="M 260 142 C 240 126 204 126 182 142 C 164 154 130 166 98 178 C 92 182 92 192 98 196 C 130 202 170 204 205 198 C 232 192 252 182 264 168 C 270 158 268 148 260 142 Z" />
       <circle cx={L.eye[0]} cy={L.eye[1]} r={11} fill="#f3ead9" stroke={BONE_LINE} strokeWidth={1.2} />
@@ -381,6 +422,7 @@ function LateralMuscles() {
 }
 
 export function LateralDog({ landmarks, muscles = false }: { landmarks: boolean; muscles?: boolean }) {
+  const look = useLook();
   const uid = useId().replace(/:/g, "");
   const coat = `coat-${uid}`;
   const far = (dx: number, dy: number) => `translate(${dx} ${dy})`;
@@ -432,9 +474,9 @@ export function LateralDog({ landmarks, muscles = false }: { landmarks: boolean;
       <ellipse cx={410} cy={560} rx={6} ry={4} fill={PAD} opacity={0.7} />
       <ellipse cx={796} cy={561} rx={6} ry={4} fill={PAD} opacity={0.7} />
 
+      {(landmarks || look === "chart") && <LateralSkeleton />}
       {landmarks && (
         <g>
-          <LateralSkeleton />
           <g opacity={0.95}>
             <Landmark x={L.occiput[0]} y={L.occiput[1]} label="Occiput" />
             <Landmark x={L.withers[0]} y={L.withers[1] + 4} label="C7-T1" dy={-9} />
@@ -531,6 +573,7 @@ const D_HIND_PAW = "M 892 246 C 914 236 934 238 944 246 C 950 256 938 262 920 26
 const D_FORE_PAW = "M 428 210 C 442 192 462 190 472 198 C 476 206 468 212 452 214 Z";
 
 function DorsalSkeleton() {
+  const { BONE, BONE_LINE } = useBoneColors();
   const { thoracic, lumbar, s1, tailBase } = DORSAL_SPINE;
   const verts = [...thoracic, ...lumbar];
   const ribs = thoracic.map((x, i) => {
@@ -552,7 +595,7 @@ function DorsalSkeleton() {
     </g>
   );
   return (
-    <g opacity={0.65} pointerEvents="none">
+    <g opacity={useLook() === "chart" ? 0.9 : 0.65} pointerEvents="none">
       {/* skull from above */}
       <BonePath d="M 30 300 C 30 290 50 284 100 280 C 140 276 156 258 186 252 C 214 250 236 262 248 280 C 252 292 252 308 248 320 C 236 338 214 350 186 348 C 156 342 140 324 100 320 C 50 316 30 310 30 300 Z" />
       <path d="M 150 262 C 176 250 210 252 222 262 M 150 338 C 176 350 210 348 222 338" fill="none" stroke={BONE_LINE} strokeWidth={3} />
@@ -574,6 +617,7 @@ function DorsalSkeleton() {
 }
 
 export function DorsalDog({ landmarks }: { landmarks: boolean }) {
+  const look = useLook();
   const uid = useId().replace(/:/g, "");
   const coat = `coat-d-${uid}`;
   const { thoracic, lumbar, blY } = DORSAL_SPINE;
@@ -606,9 +650,9 @@ export function DorsalDog({ landmarks }: { landmarks: boolean }) {
       <ellipse cx={136} cy={262} rx={6} ry={4.5} fill={DARK} transform="rotate(-20 136 262)" />
       <ellipse cx={136} cy={338} rx={6} ry={4.5} fill={DARK} transform="rotate(20 136 338)" />
       <path d="M 14 300 C 14 290 20 286 28 287 C 32 292 32 308 28 313 C 20 314 14 310 14 300 Z" fill={DARK} />
+      {(landmarks || look === "chart") && <DorsalSkeleton />}
       {landmarks && (
         <g>
-          <DorsalSkeleton />
           <g opacity={0.9} pointerEvents="none">
             <line x1={240} x2={994} y1={300} y2={300} stroke={LABEL} strokeDasharray="4 5" strokeWidth={1.1} />
             <line x1={thoracic[0]} x2={lumbar[6]} y1={blY} y2={blY} stroke="#2563eb" strokeOpacity={0.4} strokeDasharray="2 4" />
@@ -661,6 +705,8 @@ const M_HIND =
   "C 756 200 770 120 778 16 Z";
 
 export function MedialLegs({ landmarks }: { landmarks: boolean }) {
+  const look = useLook();
+  const { BONE, BONE_LINE } = useBoneColors();
   const uid = useId().replace(/:/g, "");
   const coat = `coat-m-${uid}`;
   const M = MEDIAL;
@@ -706,9 +752,8 @@ export function MedialLegs({ landmarks }: { landmarks: boolean }) {
       <text x={318} y={150} fontSize={11} fill={LABEL}>back</text>
       <text x={630} y={150} fontSize={11} fill={LABEL} textAnchor="end">front</text>
       <text x={790} y={150} fontSize={11} fill={LABEL}>back</text>
-      {landmarks && (
-        <g>
-          <g opacity={0.65} pointerEvents="none">
+      {(landmarks || look === "chart") && (
+          <g opacity={look === "chart" ? 0.95 : 0.65} pointerEvents="none">
             <LongBone a={[250, 60]} b={M.foreElbow} w={13} ends={1.7} />
             <LongBone a={[252, 238]} b={M.foreCarpus} w={10} />
             <path d="M 268 236 C 280 230 286 222 284 212" fill="none" stroke={BONE_LINE} strokeWidth={7} strokeLinecap="round" />
@@ -721,6 +766,9 @@ export function MedialLegs({ landmarks }: { landmarks: boolean }) {
             <LongBone a={[740, 430]} b={[726, 500]} w={8} />
             <path d="M 724 506 C 718 512 710 516 702 518" fill="none" stroke={BONE_LINE} strokeWidth={6} strokeLinecap="round" />
           </g>
+      )}
+      {landmarks && (
+        <g>
           <Landmark x={M.foreElbow[0]} y={M.foreElbow[1]} label="Elbow" />
           <Landmark x={M.foreCarpus[0]} y={M.foreCarpus[1]} label="Carpus" anchor="end" dy={16} />
           <Landmark x={M.dewclaw[0]} y={M.dewclaw[1]} label="Dewclaw" anchor="end" dy={4} />
@@ -789,6 +837,8 @@ function Pads({ meta, digits, heart = false }: { meta: Pt; digits: Pt[]; heart?:
 }
 
 export function VentralDog({ landmarks }: { landmarks: boolean }) {
+  const look = useLook();
+  const { BONE, BONE_LINE } = useBoneColors();
   const uid = useId().replace(/:/g, "");
   const coat = `coat-v-${uid}`;
   const V = VENTRAL;
@@ -827,9 +877,8 @@ export function VentralDog({ landmarks }: { landmarks: boolean }) {
         </g>
       ))}
       <path d={`M ${V.umbilicus[0] - 4} ${V.umbilicus[1]} L ${V.umbilicus[0] + 4} ${V.umbilicus[1]}`} stroke="#b08f74" strokeWidth={2} strokeLinecap="round" />
-      {landmarks && (
-        <g>
-          <g opacity={0.6} pointerEvents="none">
+      {(landmarks || look === "chart") && (
+          <g opacity={look === "chart" ? 0.9 : 0.6} pointerEvents="none">
             {Array.from({ length: 8 }, (_, i) => 405 + i * 19).map((x) => (
               <rect key={x} x={x} y={293} width={16} height={14} rx={4} fill={BONE} stroke={BONE_LINE} strokeWidth={1.2} />
             ))}
@@ -843,6 +892,9 @@ export function VentralDog({ landmarks }: { landmarks: boolean }) {
             <BonePath d="M 790 270 C 800 262 822 262 834 272 L 836 328 C 822 338 800 338 790 330 C 796 316 798 284 790 270 Z" />
             <BonePath d="M 58 290 C 110 282 170 274 214 262 C 222 262 224 270 216 274 C 170 286 112 294 66 300 C 112 306 170 314 216 326 C 224 330 222 338 214 338 C 170 326 110 318 58 310 C 50 306 50 294 58 290 Z" />
           </g>
+      )}
+      {landmarks && (
+        <g>
           <g opacity={0.95}>
             <line x1={400} x2={820} y1={300} y2={300} stroke={LABEL} strokeDasharray="4 5" strokeWidth={1.1} />
             <Landmark x={V.manubrium[0]} y={V.manubrium[1]} label="Manubrium" dy={24} />
@@ -854,6 +906,39 @@ export function VentralDog({ landmarks }: { landmarks: boolean }) {
           </g>
         </g>
       )}
+    </g>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Outer legs: the side view's legs, enlarged                          */
+/* ------------------------------------------------------------------ */
+
+export function OuterLegs({ landmarks, muscles = false }: { landmarks: boolean; muscles?: boolean }) {
+  const uid = useId().replace(/:/g, "");
+  return (
+    <g>
+      {LEG_WINDOWS.map((w, i) => {
+        const { from, to, scale } = w;
+        const clip = `legclip-${uid}-${i}`;
+        return (
+          <g key={w.label}>
+            <defs>
+              <clipPath id={clip}>
+                <rect x={to.x} y={to.y} width={from.w * scale} height={from.h * scale} />
+              </clipPath>
+            </defs>
+            <g clipPath={`url(#${clip})`}>
+              <g transform={`translate(${to.x} ${to.y}) scale(${scale}) translate(${-from.x} ${-from.y})`}>
+                <LateralDog landmarks={landmarks} muscles={muscles} />
+              </g>
+            </g>
+            <text x={to.x + (from.w * scale) / 2} y={590} fontSize={14} fill={LABEL} textAnchor="middle">
+              {w.label}
+            </text>
+          </g>
+        );
+      })}
     </g>
   );
 }

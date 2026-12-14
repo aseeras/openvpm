@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { DogModel } from "@/components/acupuncture/dog-model";
+import type { DogLook } from "@/components/acupuncture/dog-anatomy";
 import {
   CHANNELS,
   CHANNEL_BY_ID,
@@ -169,7 +170,9 @@ function MapTab({
 }) {
   const [query, setQuery] = useState("");
   const [channel, setChannel] = useState<ChannelId | "all">("all");
-  const [showLabels, setShowLabels] = useState(false);
+  const [look, setLook] = useState<DogLook>("chart");
+  const [showLabels, setShowLabels] = useState(true);
+  const [showMeridians, setShowMeridians] = useState(true);
   const [showLandmarks, setShowLandmarks] = useState(false);
   const [showMuscles, setShowMuscles] = useState(false);
 
@@ -230,10 +233,32 @@ function MapTab({
           showLabels={showLabels}
           showLandmarks={showLandmarks}
           showMuscles={showMuscles}
+          look={look}
+          showMeridians={showMeridians}
           onSelect={onSelect}
           className="aspect-[5/3] w-full"
         />
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
+          <span className="flex items-center gap-1" role="group" aria-label="Look">
+            {(["chart", "model"] as const).map((l) => (
+              <button
+                key={l}
+                type="button"
+                aria-pressed={look === l}
+                onClick={() => setLook(l)}
+                className={cn(
+                  "rounded-md border px-2 py-0.5",
+                  look === l ? "border-primary bg-primary/10 text-primary" : "border-border bg-background hover:bg-accent",
+                )}
+              >
+                {l === "chart" ? "Chart" : "3D model"}
+              </button>
+            ))}
+          </span>
+          <label className="flex items-center gap-1.5">
+            <Checkbox checked={showMeridians} onChange={(e) => setShowMeridians(e.target.checked)} />
+            Show channel lines
+          </label>
           <label className="flex items-center gap-1.5">
             <Checkbox checked={showLabels} onChange={(e) => setShowLabels(e.target.checked)} />
             Show all point names
@@ -242,7 +267,7 @@ function MapTab({
             <Checkbox checked={showLandmarks} onChange={(e) => setShowLandmarks(e.target.checked)} />
             Show skeleton and landmarks
           </label>
-          {view === "lateral" && (
+          {(view === "lateral" || view === "legs") && (
             <label className="flex items-center gap-1.5">
               <Checkbox checked={showMuscles} onChange={(e) => setShowMuscles(e.target.checked)} />
               Show muscles
@@ -256,6 +281,16 @@ function MapTab({
             Dashed ring: location not yet checked against a cited source
           </span>
           <span>Drag to move, scroll or use + and - to zoom.</span>
+          {showMeridians && (
+            <span className="flex items-center gap-1.5">
+              <svg width="34" height="10" aria-hidden>
+                <line x1="1" x2="15" y1="5" y2="5" stroke="#6b7280" strokeWidth="2.4" />
+                <line x1="19" x2="33" y1="5" y2="5" stroke="#6b7280" strokeWidth="2.4" strokeDasharray="4 3" />
+              </svg>
+              Channel lines: solid yang, dashed yin. They show each channel&apos;s general course between its
+              mapped points; needle by the written location.
+            </span>
+          )}
         </div>
         <ChannelLegend />
       </section>
@@ -457,7 +492,7 @@ function PointDetails({ code, dog }: { code: string | null; dog: DogProfile }) {
 }
 
 function ViewsFor({ point }: { point: MapPoint }) {
-  const views = [...new Set(point.marks.map((m) => m.view))];
+  const views = MAP_VIEWS.map((v) => v.id).filter((v) => marksInView(point, v).length > 0);
   return (
     <p className="text-xs text-muted-foreground">
       Shown on: {views.map((v) => MAP_VIEWS.find((x) => x.id === v)?.label).join(", ")}
@@ -545,11 +580,11 @@ function TutorialView({
     return spans;
   }, [items]);
   const counts = useMemo(() => {
-    const c: Record<MapView, number> = { lateral: 0, dorsal: 0, medial: 0, ventral: 0 };
+    const c: Record<MapView, number> = { lateral: 0, legs: 0, dorsal: 0, medial: 0, ventral: 0 };
     for (const code of codes) {
       const p = findMapPoint(code);
       if (!p) continue;
-      for (const v of new Set(p.marks.map((m) => m.view))) c[v]++;
+      for (const v of MAP_VIEWS) if (marksInView(p, v.id).length > 0) c[v.id]++;
     }
     return c;
   }, [codes]);
