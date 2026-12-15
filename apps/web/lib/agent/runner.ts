@@ -73,6 +73,11 @@ export interface AgentRunContextHints {
    * run again with writes allowed (smart-glasses mode). Siri stays read-only.
    */
   voiceApproval?: boolean;
+  /**
+   * Apple Watch: the answer is shown on a small screen and read aloud, and
+   * a change is saved only after the clinician taps Yes on the watch.
+   */
+  watch?: boolean;
 }
 
 /** Per-run context appended to the system prompt: who, when, and where. */
@@ -111,6 +116,11 @@ export function buildRunContextPrompt(input: {
   if (input.hints?.appointmentId) {
     lines.push(
       `They are currently viewing visit (appointment) ${input.hints.appointmentId}; "this visit" means that appointment.`,
+    );
+  }
+  if (input.hints?.watch) {
+    lines.push(
+      "They are asking from an Apple Watch: the answer is shown on a small screen and read aloud. Use plain sentences with no links, Markdown, tables or ids. Answer the question fully, but put the answer first and leave out filler; for lists, one short line per item. They can ask follow-up questions. If a change is needed, use the tool as usual; if write tools are disabled, say in one or two sentences exactly what you would save and ask them to tap Yes to save it.",
     );
   }
   if (input.hints?.voice) {

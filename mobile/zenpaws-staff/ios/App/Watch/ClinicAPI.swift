@@ -3,6 +3,15 @@ import WidgetKit
 
 struct AssistantReply {
     let answer: String
+    /// The assistant wants to save a change and waits for a Yes.
+    let needsApproval: Bool
+}
+
+/// One turn of a conversation with the assistant.
+struct AssistantTurn: Identifiable, Hashable {
+    let id = UUID()
+    let role: String // "user" or "assistant"
+    let content: String
 }
 
 /// The watch app's calls to the clinic system, with the sign-in the iPhone
@@ -27,16 +36,24 @@ enum ClinicAPI {
                            body: ["id": visitId, "status": status], timeout: 20)
     }
 
-    /// Asks the clinic assistant, read-only, the same as Siri on the phone.
-    static func ask(_ question: String, visit: WatchVisit? = nil) async throws -> AssistantReply {
+    /// Asks the clinic assistant, the same one as the Ask button on the
+    /// clinic site. `history` holds the earlier turns of this conversation
+    /// (oldest first). `approved` runs the change proposed in the last answer,
+    /// after the staff member tapped Yes.
+    static func ask(_ question: String, history: [AssistantTurn] = [], visit: WatchVisit? = nil,
+                    approved: Bool = false) async throws -> AssistantReply {
         var body: [String: Any] = ["question": question]
+        if !history.isEmpty {
+            body["history"] = history.suffix(20).map { ["role": $0.role, "content": $0.content] }
+        }
         if let visit { body["context"] = ["appointmentId": visit.id] }
-        let data = try await send("api/assistant/ask", method: "POST", body: body, timeout: 60)
-        let answer = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["answer"] as? String
-        guard let answer, !answer.isEmpty else {
+        if approved { body["approved"] = true }
+        let data = try await send("api/watch/ask", method: "POST", body: body, timeout: 60)
+        let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        guard let answer = json?["answer"] as? String, !answer.isEmpty else {
             throw ClinicError.message("I couldn't get an answer. Try again.")
         }
-        return AssistantReply(answer: answer)
+        return AssistantReply(answer: answer, needsApproval: json?["needsApproval"] as? Bool == true)
     }
 
     private static func send(_ path: String, method: String, body: [String: Any]?, timeout: TimeInterval) async throws -> Data {

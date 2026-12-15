@@ -89,3 +89,14 @@ describe("watch day", () => {
     expect(status).toContain("caller.appointments.updateStatus");
   });
 });
+
+describe("watch assistant", () => {
+  it("runs the web app's assistant with follow-ups, and writes only after a tap on Yes", () => {
+    const route = readFileSync("app/api/watch/ask/route.ts", "utf8");
+    expect(route).toContain("watchRequestAllowed(req)");
+    expect(route).toContain("agent.run(");
+    expect(route).toContain("history: input.data.history");
+    expect(route).toContain("allowWrites: approved");
+    expect(route).toContain("call.error === WRITES_DISABLED_ERROR");
+  });
+});
