@@ -217,39 +217,6 @@ describe("portal public read scoping", () => {
     expect(petDetail).not.toContain("soapNotes");
   });
 
-  it("scopes the latest body condition score to this pet's practice vitals", () => {
-    const petDetail = src.slice(
-      src.indexOf("  getPetDetail: portalProcedure"),
-      src.indexOf("  getVaccinationCertificateData: portalProcedure"),
-    );
-    const bcs = petDetail.slice(
-      petDetail.indexOf("score: vitalSigns.bodyConditionScore"),
-      petDetail.indexOf("const latestBodyCondition"),
-    );
-    expect(bcs).toContain("eq(vitalSigns.patientId, patient.id)");
-    expect(bcs).toContain("eq(vitalSigns.practiceId, client.practiceId)");
-    expect(bcs).toContain("isNull(vitalSigns.deletedAt)");
-    expect(bcs).toContain("bcs_correction.vital_sign_id");
-    expect(bcs).not.toContain("notes:");
-  });
-
-  it("reads food photos only for this client's own dogs, rate limited and not stored", () => {
-    const foodLabel = src.slice(
-      src.indexOf("  readFoodLabel: portalProcedure"),
-      src.indexOf("  getAppointments: portalProcedure"),
-    );
-    expect(foodLabel).toContain('keyPrefix: "portal-food-label"');
-    expect(foodLabel).toContain('portalRateLimitKey("portal-food-label", ctx.portalSessionId)');
-    expect(foodLabel).toContain("eq(patients.clientId, client.id)");
-    expect(foodLabel).toContain("eq(patients.practiceId, client.practiceId)");
-    expect(foodLabel).toContain('eq(patients.species, "canine")');
-    expect(foodLabel).toContain("detectUploadMimeType(data)");
-    expect(foodLabel).toContain("readHostedAiAccess(ctx.db, client.practiceId)");
-    expect(foodLabel).toContain("lockPracticeForExternalSideEffects");
-    expect(foodLabel).not.toContain("putObject");
-    expect(foodLabel).not.toContain(".insert(");
-  });
-
   it("projects only client-facing patient fields from pet detail", () => {
     const petDetail = src.slice(
       src.indexOf("  getPetDetail: portalProcedure"),

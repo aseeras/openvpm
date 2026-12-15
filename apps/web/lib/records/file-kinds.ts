@@ -40,6 +40,8 @@ export function patientFileLabel(file: {
 
 /** Source prefix for records a pet owner sent through the client portal. */
 export const PORTAL_RECORD_SOURCE_PREFIX = "portal:";
+/** documentType for photos of a pet's food (or its label) sent by the owner. */
+export const FOOD_PHOTO_DOCUMENT_TYPE = "food_photo";
 /** Source prefix for files sent from a phone through a QR capture link. */
 export const CAPTURE_SOURCE_PREFIX = "capture:";
 
@@ -102,6 +104,7 @@ export function patientFileDescription(file: {
   category: string | null;
   mimeType: string | null;
   source?: string | null;
+  documentType?: string | null;
   consentSignerName?: string | null;
 }): string {
   if (patientFileKind(file) === "consent") {
@@ -132,6 +135,11 @@ export function patientFileDescription(file: {
   }
   if (file.source === EKO_VET_SOURCE) {
     return `${what} · Eko Vet+ import`;
+  }
+  if (file.documentType === FOOD_PHOTO_DOCUMENT_TYPE) {
+    return file.source?.startsWith(PORTAL_RECORD_SOURCE_PREFIX)
+      ? "Food photo · Sent by owner in the portal"
+      : "Food photo · Taken by the clinic";
   }
   if (file.source?.startsWith(PORTAL_RECORD_SOURCE_PREFIX)) {
     return `${what} · Sent by owner in the portal`;

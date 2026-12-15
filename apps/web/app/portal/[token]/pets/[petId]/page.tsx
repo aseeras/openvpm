@@ -14,7 +14,7 @@ import {
 import { trpc } from "@/lib/trpc";
 import { EmptyState } from "@/components/common/empty-state";
 import { SendRecordsCard } from "@/components/portal/send-records-card";
-import { DogNutritionCard } from "@/components/portal/dog-nutrition-card";
+import { SendFoodPhotosCard } from "@/components/portal/send-food-photos-card";
 import { PATIENT_SPECIES_EMOJI } from "@/lib/patients/species";
 import {
   calculatePortalAge,
@@ -31,12 +31,7 @@ function formatDate(
   return formatPortalDate(d, undefined, timeZone);
 }
 
-type Tab =
-  | "visits"
-  | "vaccinations"
-  | "prescriptions"
-  | "weights"
-  | "nutrition";
+type Tab = "visits" | "vaccinations" | "prescriptions" | "weights";
 
 type PortalVaccinationForCertificate = {
   id: string;
@@ -171,10 +166,6 @@ export default function PetDetailPage() {
     { key: "vaccinations", label: "Vaccinations", count: data.vaccinations.length },
     { key: "prescriptions", label: "Prescriptions", count: data.prescriptions.length },
     { key: "weights", label: "Weight History", count: data.weights.length },
-    // Feeding guide for dogs; other species get one later.
-    ...(data.species === "canine"
-      ? [{ key: "nutrition" as const, label: "Nutrition", count: 0 }]
-      : []),
   ] as { key: Tab; label: string; count: number }[]).filter(
     // Practices that never prescribe show no empty Prescriptions tab.
     (tab) =>
@@ -264,6 +255,7 @@ export default function PetDetailPage() {
       )}
 
       <SendRecordsCard petId={data.id} petName={data.name} />
+      <SendFoodPhotosCard petId={data.id} petName={data.name} />
 
       {/* Tabs */}
       <div className="border-b border-gray-200 mb-6">
@@ -510,22 +502,6 @@ export default function PetDetailPage() {
             </div>
           )}
         </div>
-      )}
-
-      {/* Nutrition Tab (dogs) */}
-      {shownTab === "nutrition" && data.species === "canine" && (
-        <DogNutritionCard
-          petId={data.id}
-          petName={data.name}
-          sex={data.sex}
-          dob={data.dob}
-          latestWeight={data.weights[0] ?? null}
-          bodyCondition={data.bodyCondition}
-          allergies={data.allergies}
-          practiceName={data.practice.name}
-          practicePhone={data.practice.phone}
-          formatDate={(d) => formatDate(d, practiceTimeZone)}
-        />
       )}
 
       {/* Weight History Tab */}

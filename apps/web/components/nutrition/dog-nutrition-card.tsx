@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { trpc } from "@/lib/trpc";
-import { foodLabelPhotoToBase64 } from "@/lib/portal/food-label-photo";
+import {
+  foodPhotoFileName,
+  shrinkFoodPhoto,
+} from "@/lib/nutrition/food-label-photo";
 import {
   labelKcalForType,
   type FoodLabelReading,
-} from "@/lib/portal/food-label-shared";
+} from "@/lib/nutrition/food-label-shared";
 import {
   AlertTriangle,
   Camera,
@@ -36,10 +38,25 @@ import {
   type DogFoodTypeInfo,
   type FoodEnergetic,
   type WeightDirection,
-} from "@/lib/portal/dog-nutrition";
+} from "@/lib/nutrition/dog-nutrition";
+
+export type OwnerFoodPhoto = {
+  id: string;
+  fileName: string;
+  fileUrl: string;
+  createdAt: string | Date;
+  /** True when the owner sent it in the portal. */
+  fromOwner: boolean;
+};
 
 type Props = {
   petId: string;
+  /** Reads a new photo (base64 JPEG) or a saved food photo (file id). */
+  readPhoto: (input: { imageBase64?: string; fileId?: string }) => Promise<FoodLabelReading>;
+  /** Saves a newly taken photo to the record. Returns false if it failed. */
+  savePhoto?: (file: File) => Promise<boolean>;
+  /** Food photos already on the record (owner-sent or clinic-taken). */
+  savedPhotos?: OwnerFoodPhoto[];
   petName: string;
   sex: "male" | "female" | "male_neutered" | "female_spayed" | null;
   dob: string | null;
@@ -103,7 +120,7 @@ const SIX_MONTHS_MS = 183 * 24 * 60 * 60 * 1000;
 const LB_PER_KG = 2.20462;
 
 function storageKey(petId: string) {
-  return `portal-nutrition:${petId}`;
+  return `nutrition-guide:${petId}`;
 }
 
 function choiceClass(selected: boolean) {
@@ -157,6 +174,9 @@ function readSaved(raw: string | null): Saved {
 
 export function DogNutritionCard({
   petId,
+  readPhoto,
+  savePhoto,
+  savedPhotos = [],
   petName,
   sex,
   dob,
@@ -172,7 +192,8 @@ export function DogNutritionCard({
   const [labelError, setLabelError] = useState<string | null>(null);
   const [labelBusy, setLabelBusy] = useState(false);
   const photoInput = useRef<HTMLInputElement>(null);
-  const readFoodLabel = trpc.portal.readFoodLabel.useMutation();
+  const [savedNote, setSavedNote] = useState<string | null>(null);
+  const [readingFileId, setReadingFileId] = useState<string | null>(null);
 
   // Remember the owner's answers on this device.
   useEffect(() => {
@@ -195,42 +216,67 @@ export function DogNutritionCard({
     });
   }
 
+  function applyReading(reading: FoodLabelReading) {
+    if (!reading.readable) {
+      setLabelError(
+        reading.retakeTip ||
+          "We couldn't see any food in that photo. Try again closer up, or type the calories in.",
+      );
+      return;
+    }
+    setLabelReading(reading);
+    const value = labelKcalForType(reading);
+    const keepMix = state.foodType === "mix" && reading.foodType === "dry";
+    if (reading.foodType !== "unknown") {
+      update({
+        foodType: keepMix ? "mix" : reading.foodType,
+        labelKcal: value !== null ? String(value) : "",
+      });
+    }
+  }
+
+  function readError(e: unknown) {
+    setLabelError(
+      e instanceof Error && e.message
+        ? e.message
+        : "We couldn't read that photo. Try again, or type the calories in.",
+    );
+  }
+
   async function onLabelPhoto(file: File | undefined) {
     if (!file) return;
     setLabelBusy(true);
     setLabelError(null);
     setLabelReading(null);
+    setSavedNote(null);
     try {
-      const imageBase64 = await foodLabelPhotoToBase64(file);
-      const reading = await readFoodLabel.mutateAsync({
-        patientId: petId,
-        imageBase64,
-      });
-      if (!reading.readable) {
-        setLabelError(
-          reading.retakeTip ||
-            "We couldn't see any food in that photo. Try again closer up, or type the calories in.",
-        );
-        return;
-      }
-      setLabelReading(reading);
-      const value = labelKcalForType(reading);
-      const keepMix = state.foodType === "mix" && reading.foodType === "dry";
-      if (reading.foodType !== "unknown") {
-        update({
-          foodType: keepMix ? "mix" : reading.foodType,
-          labelKcal: value !== null ? String(value) : "",
-        });
-      }
+      const photo = await shrinkFoodPhoto(file, foodPhotoFileName(petName));
+      const [reading, saved] = await Promise.all([
+        readPhoto({ imageBase64: photo.base64 }),
+        savePhoto ? savePhoto(photo.file).catch(() => false) : Promise.resolve(null),
+      ]);
+      if (saved === true) setSavedNote("Photo saved to the patient's Documents.");
+      if (saved === false) setSavedNote("The photo was read but could not be saved to the record.");
+      applyReading(reading);
     } catch (e) {
-      setLabelError(
-        e instanceof Error && e.message
-          ? e.message
-          : "We couldn't read that photo. Try again, or type the calories in.",
-      );
+      readError(e);
     } finally {
       setLabelBusy(false);
       if (photoInput.current) photoInput.current.value = "";
+    }
+  }
+
+  async function onReadSaved(fileId: string) {
+    setReadingFileId(fileId);
+    setLabelError(null);
+    setLabelReading(null);
+    setSavedNote(null);
+    try {
+      applyReading(await readPhoto({ fileId }));
+    } catch (e) {
+      readError(e);
+    } finally {
+      setReadingFileId(null);
     }
   }
 
@@ -324,9 +370,11 @@ export function DogNutritionCard({
   return (
     <div className="space-y-5">
       <p className="text-sm text-gray-600">
-        A starting point for how much to feed {petName}, figured from{" "}
-        {petName}&apos;s weight, age, activity and food. If your veterinarian
-        gave you a specific diet or feeding plan, follow that instead.
+        Feeding guide for {petName}, figured from the chart&apos;s latest
+        weight, body condition score, age and allergies, plus the activity
+        and food you pick here. Numbers are starting estimates to adjust at
+        recheck; the wording below is written so it can be shared with the
+        owner.
       </p>
 
       {/* Activity */}
@@ -392,11 +440,48 @@ export function DogNutritionCard({
             {labelBusy ? "Looking at the photo..." : "Take a photo of the food"}
           </button>
           <p className="mt-1 text-xs text-gray-500">
-            Photograph the package where it says &quot;Calorie Content&quot;
-            (kcal), or, for food without a label, the food in {petName}&apos;s
-            bowl from above. We fill in the food type and calories for you.
-            The photo isn&apos;t saved.
+            On a house call, photograph the package where it says
+            &quot;Calorie Content&quot; (kcal), or, for food without a label,
+            the food in {petName}&apos;s bowl from above. The food type and
+            calories fill in below{savePhoto ? ", and the photo is saved to the patient's Documents" : ""}.
           </p>
+          {savedNote && <p className="mt-1 text-xs text-gray-600">{savedNote}</p>}
+          {savedPhotos.length > 0 && (
+            <div className="mt-3">
+              <p className="font-medium text-gray-900">
+                Food photos on the record
+              </p>
+              <ul className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {savedPhotos.map((photo) => (
+                  <li
+                    key={photo.id}
+                    className="overflow-hidden rounded-lg border border-gray-200 bg-white"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={photo.fileUrl}
+                      alt={photo.fileName}
+                      className="h-24 w-full object-cover"
+                    />
+                    <div className="p-2 text-xs">
+                      <p className="text-gray-600">
+                        {photo.fromOwner ? "From owner" : "Clinic"} ·{" "}
+                        {formatDate(photo.createdAt)}
+                      </p>
+                      <button
+                        type="button"
+                        disabled={readingFileId !== null || labelBusy}
+                        onClick={() => void onReadSaved(photo.id)}
+                        className="mt-1 font-medium text-primary hover:underline disabled:opacity-60"
+                      >
+                        {readingFileId === photo.id ? "Reading..." : "Read this photo"}
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {labelError && (
             <p role="alert" className="mt-2 text-red-700">
               {labelError}

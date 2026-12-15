@@ -75,6 +75,8 @@ export type ManagedUploadReservationInput = {
   entityId: string;
   patientId?: string | null;
   appointmentId?: string | null;
+  /** Optional sub-type, e.g. an owner's food photo. */
+  documentType?: string | null;
 };
 
 const reservationSelection = {
@@ -267,6 +269,7 @@ export async function reserveManagedUpload(
       entityId: input.entityId,
       patientId: input.patientId ?? null,
       appointmentId: input.appointmentId ?? null,
+      documentType: input.documentType ?? null,
     })
     .onConflictDoNothing()
     .returning(reservationSelection);
