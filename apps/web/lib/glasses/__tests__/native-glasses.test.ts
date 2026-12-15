@@ -5,12 +5,14 @@ import {
   glassesPhotoToFile,
   GLASSES_PLUGIN,
   readGlassesModeState,
+  startGlassesMode,
+  startPhoneMode,
 } from "../native-glasses";
 
 const JPEG_BYTES = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0xff, 0xd9]);
 const JPEG_BASE64 = Buffer.from(JPEG_BYTES).toString("base64");
 
-function installCapacitor(nativePromise: (plugin: string, method: string) => Promise<unknown>, plugins = [GLASSES_PLUGIN]) {
+function installCapacitor(nativePromise: (plugin: string, method: string, options?: unknown) => Promise<unknown>, plugins = [GLASSES_PLUGIN]) {
   vi.stubGlobal("window", {
     Capacitor: {
       isNativePlatform: () => true,
@@ -116,11 +118,46 @@ describe("readGlassesModeState", () => {
   it("reads the app's mode updates", () => {
     expect(
       readGlassesModeState({ active: true, listening: false, busy: true, display: true, buttons: true, heard: "record visit", reply: "" }),
-    ).toEqual({ active: true, listening: false, busy: true, display: true, buttons: true, heard: "record visit", reply: undefined });
+    ).toEqual({
+      active: true, listening: false, busy: true, display: true, buttons: true,
+      phone: false, phoneSupported: false,
+      heard: "record visit", reply: undefined, picture: undefined,
+    });
+  });
+
+  it("reads phone mode and the answer's acupuncture picture", () => {
+    const state = readGlassesModeState({
+      active: true, listening: false, busy: false, display: false, buttons: false,
+      phone: true, heard: "where is ST 36", reply: "ST-36 is...", picture: "ST-36",
+    });
+    expect(state.phone).toBe(true);
+    expect(state.phoneSupported).toBe(true);
+    expect(state.picture).toBe("ST-36");
+    // A newer app that is in glasses mode still says it can do phone mode.
+    expect(readGlassesModeState({ active: false, phone: false }).phoneSupported).toBe(true);
   });
 
   it("treats anything malformed as off", () => {
-    expect(readGlassesModeState(null)).toEqual({ active: false, listening: false, busy: false, display: false, buttons: false, heard: undefined, reply: undefined });
+    expect(readGlassesModeState(null)).toEqual({
+      active: false, listening: false, busy: false, display: false, buttons: false,
+      phone: false, phoneSupported: false, heard: undefined, reply: undefined, picture: undefined,
+    });
     expect(readGlassesModeState({ active: "yes" }).active).toBe(false);
+  });
+});
+
+describe("startPhoneMode", () => {
+  it("asks the app for phone mode, and glasses mode asks for none", async () => {
+    const calls: unknown[][] = [];
+    installCapacitor(async (plugin, method, options) => {
+      calls.push([plugin, method, options]);
+      return { active: true, phone: method === "startMode" && (options as { device?: string })?.device === "phone" };
+    });
+    expect((await startPhoneMode()).phone).toBe(true);
+    expect((await startGlassesMode()).phone).toBe(false);
+    expect(calls).toEqual([
+      [GLASSES_PLUGIN, "startMode", { device: "phone" }],
+      [GLASSES_PLUGIN, "startMode", {}],
+    ]);
   });
 });

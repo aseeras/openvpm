@@ -19,6 +19,11 @@ import MWDATInputs
 ///   on the lens. A question about an acupuncture point ("where is ST-36?")
 ///   also shows the map's close-up of that point on the lens.
 ///
+/// Phone mode: the same assistant, photos and pictures without glasses.
+/// The phone's microphone and speaker take the glasses' place, the Talk
+/// button on screen takes the capture button's, photos come from the
+/// phone's camera, and acupuncture pictures show on the phone's screen.
+///
 /// Speech is recognized on the phone (on-device when the phone supports it)
 /// from the glasses' Bluetooth microphone, and answers come from the same
 /// assistant as the Siri actions. It only changes something (a SOAP draft,
@@ -36,8 +41,13 @@ final class GlassesMode {
         var busy = false
         var display = false
         var buttons = false
+        /// Phone mode: the phone's microphone, speaker and camera, no glasses.
+        var phone = false
         var heard: String?
         var reply: String?
+        /// The acupuncture point (or "+"-joined points) the last answer was
+        /// about, so the phone screen can show its picture.
+        var picture: String?
 
         var dictionary: [String: Any] {
             [
@@ -46,8 +56,10 @@ final class GlassesMode {
                 "busy": busy,
                 "display": display,
                 "buttons": buttons,
+                "phone": phone,
                 "heard": heard ?? "",
                 "reply": reply ?? "",
+                "picture": picture ?? "",
             ]
         }
     }
@@ -88,12 +100,27 @@ final class GlassesMode {
 
     // MARK: On and off
 
-    func start() async throws {
-        if state.active || starting { return }
+    /// Turns on glasses mode, or with `usePhone` phone mode (no glasses).
+    func start(usePhone: Bool = false) async throws {
+        if starting { return }
+        if state.active {
+            if state.phone == usePhone { return }
+            stop()
+        }
         starting = true
         defer { starting = false }
 
-        try await speech.prepare()
+        try await speech.prepare(phone: usePhone)
+        if usePhone {
+            await ClinicAssistant.refreshSignInCookies()
+            state = State(active: true, phone: true)
+            await show(
+                reply: "ZenPaws is listening on this phone. Tap the microphone and ask a question, or say \"take a photo\" or \"record visit\".",
+                speak: "ZenPaws is on."
+            )
+            return
+        }
+
         // Save the sign-in now, while the phone is unlocked.
         await ClinicAssistant.refreshSignInCookies()
         // Talking to the assistant only needs the glasses as a Bluetooth
@@ -245,7 +272,8 @@ final class GlassesMode {
             let heard = result ?? nil
             state.listening = false
             guard let heard, !heard.isEmpty else {
-                await show(reply: "I didn't catch that. Hold the capture button and try again.",
+                let how = state.phone ? "Tap the microphone" : "Hold the capture button"
+                await show(reply: "I didn't catch that. \(how) and try again.",
                            speak: "I didn't catch that.")
                 return
             }
@@ -267,11 +295,12 @@ final class GlassesMode {
             state.busy = true
             await lens?.show(title: command.workingTitle, body: state.heard)
             replyPicture = nil
+            state.picture = nil
             // Nothing may keep glasses mode busy for good: a page that
             // never answers (the phone locked, the web view suspended) or a
             // lens update that never returns would otherwise block every
             // later request.
-            let reply = await withTimeout(Self.answerSeconds(command)) { await self.answer(command) }
+            let reply = await withTimeout(self.answerSeconds(command)) { await self.answer(command) }
                 ?? "That took too long. Check the phone, then try again."
             state.busy = false
             await show(reply: reply, speak: reply)
@@ -281,8 +310,10 @@ final class GlassesMode {
 
     /// How long one request may take before glasses mode gives up on it.
     /// Taking a photo or confirming a change waits on the vet, so those get longer.
-    private static func answerSeconds(_ command: GlassesCommand) -> Double {
+    private func answerSeconds(_ command: GlassesCommand) -> Double {
         switch command {
+        // The phone's camera waits on the vet to frame and take the shot.
+        case .photo where state.phone: return 300
         case .photo, .recordStart, .recordStop: return 90
         case .ask: return 120
         case .turnOff: return 10
@@ -297,8 +328,9 @@ final class GlassesMode {
             // run, so the app takes and saves it itself.
             if UIApplication.shared.applicationState == .active {
                 return await runPageAction?("photo")
-                    ?? "Open ZenPaws on the phone to take a photo."
+                    ?? "Open a patient or a visit first, then take the photo."
             }
+            if state.phone { return "Unlock the phone to take a photo." }
             return await photoWithPhoneLocked()
         case .recordStart:
             return await runPageAction?("recordStart")
@@ -309,6 +341,8 @@ final class GlassesMode {
         case .ask(let question):
             let context = pageContext?() ?? [:]
             let first = await ClinicAssistant.reply(to: question, context: context, confirm: true)
+            // The phone screen shows the point's picture under the answer.
+            state.picture = first.acupoint
             // The page draws the picture; if it can't within a few seconds
             // (for example the phone is locked), answer without it.
             if let code = first.acupoint, lens != nil, let draw = acupointPicture,
@@ -571,9 +605,14 @@ final class GlassesSpeech: NSObject, AVSpeechSynthesizerDelegate {
         synthesizer.delegate = self
     }
 
+    /// Phone mode: the phone's own microphone and speaker; the microphone
+    /// only runs while listening, and the phone isn't kept awake when locked.
+    private var phoneMode = false
+
     /// Asks for microphone and speech recognition access and routes audio to
-    /// the glasses.
-    func prepare() async throws {
+    /// the glasses, or with `phone` to the phone's speaker and microphone.
+    func prepare(phone: Bool = false) async throws {
+        phoneMode = phone
         let speechAllowed = await withCheckedContinuation { continuation in
             SFSpeechRecognizer.requestAuthorization { status in
                 continuation.resume(returning: status == .authorized)
@@ -586,6 +625,18 @@ final class GlassesSpeech: NSObject, AVSpeechSynthesizerDelegate {
             throw GlassesFailure(message: "Allow the microphone for ZenPaws in the iPhone's Settings, then try again.")
         }
         let audio = AVAudioSession.sharedInstance()
+        if phone {
+            do {
+                // The loudspeaker, not the earpiece; a Bluetooth headset the
+                // vet is wearing (AirPods) still takes over.
+                try audio.setCategory(.playAndRecord, mode: .default,
+                                      options: [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP, .duckOthers])
+                try audio.setActive(true)
+            } catch {
+                throw GlassesFailure(message: "Couldn't use the phone's microphone and speaker. Try again.")
+            }
+            return
+        }
         do {
             try audio.setCategory(.playAndRecord, mode: .default,
                                   options: [.allowBluetooth, .allowBluetoothA2DP, .duckOthers])
@@ -674,6 +725,8 @@ final class GlassesSpeech: NSObject, AVSpeechSynthesizerDelegate {
             GlassesLog.add("listen: microphone not running")
             return nil
         }
+        // Phone mode turns the microphone off between requests.
+        defer { if phoneMode { microphone.stop() } }
         microphone.feed(to: request)
 
         let mic = microphone

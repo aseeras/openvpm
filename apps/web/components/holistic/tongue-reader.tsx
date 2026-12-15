@@ -190,7 +190,7 @@ export function TongueReader({
             checked={glassesReadsTongue}
             onChange={(e) => onGlassesReadsTongueChange(e.target.checked)}
           />
-          Glasses capture button takes tongue photos (hands-free)
+          Hands-free photos are tongue photos (glasses capture button, or say "take a photo" in phone mode)
         </label>
       )}
 

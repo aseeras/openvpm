@@ -25,9 +25,18 @@ export type GlassesModeState = {
   display: boolean;
   /** The glasses' capture button reaches ZenPaws (needs Meta's approval). */
   buttons: boolean;
+  /**
+   * Phone mode: the same features without glasses, through the phone's
+   * microphone, speaker and camera.
+   */
+  phone: boolean;
+  /** This app build offers phone mode (older builds don't send `phone`). */
+  phoneSupported: boolean;
   /** The last thing said to or by the glasses, for the phone screen. */
   heard?: string;
   reply?: string;
+  /** The acupuncture point(s) the last answer was about ("ST-36", "BL-23+GB-30"). */
+  picture?: string;
 };
 
 export const GLASSES_MODE_OFF: GlassesModeState = {
@@ -36,6 +45,8 @@ export const GLASSES_MODE_OFF: GlassesModeState = {
   busy: false,
   display: false,
   buttons: false,
+  phone: false,
+  phoneSupported: false,
 };
 
 /** Reads a mode event's detail, ignoring anything malformed. */
@@ -49,8 +60,11 @@ export function readGlassesModeState(detail: unknown): GlassesModeState {
     busy: value.busy === true,
     display: value.display === true,
     buttons: value.buttons === true,
+    phone: value.phone === true,
+    phoneSupported: typeof value.phone === "boolean",
     heard: text("heard"),
     reply: text("reply"),
+    picture: text("picture"),
   };
 }
 
@@ -126,10 +140,13 @@ export async function captureGlassesPhoto(): Promise<GlassesPhotoResult> {
   return { status: "ok", file };
 }
 
-async function callMode(method: "startMode" | "stopMode" | "listen" | "modeStatus"): Promise<GlassesModeState> {
+async function callMode(
+  method: "startMode" | "stopMode" | "listen" | "modeStatus",
+  options: Record<string, string> = {},
+): Promise<GlassesModeState> {
   const cap = capacitor();
   if (!cap?.nativePromise || !glassesAvailable()) return GLASSES_MODE_OFF;
-  return readGlassesModeState(await cap.nativePromise(GLASSES_PLUGIN, method, {}));
+  return readGlassesModeState(await cap.nativePromise(GLASSES_PLUGIN, method, options));
 }
 
 /**
@@ -140,6 +157,16 @@ async function callMode(method: "startMode" | "stopMode" | "listen" | "modeStatu
  */
 export function startGlassesMode(): Promise<GlassesModeState> {
   return callMode("startMode");
+}
+
+/**
+ * Turns on phone mode: everything glasses mode does, without glasses. The
+ * phone's microphone hears requests (tap Talk), replies play on its speaker,
+ * "take a photo" opens the phone's camera, and acupuncture answers show the
+ * point's picture on screen.
+ */
+export function startPhoneMode(): Promise<GlassesModeState> {
+  return callMode("startMode", { device: "phone" });
 }
 
 export function stopGlassesMode(): Promise<GlassesModeState> {
