@@ -233,6 +233,23 @@ describe("portal public read scoping", () => {
     expect(bcs).not.toContain("notes:");
   });
 
+  it("reads food photos only for this client's own dogs, rate limited and not stored", () => {
+    const foodLabel = src.slice(
+      src.indexOf("  readFoodLabel: portalProcedure"),
+      src.indexOf("  getAppointments: portalProcedure"),
+    );
+    expect(foodLabel).toContain('keyPrefix: "portal-food-label"');
+    expect(foodLabel).toContain('portalRateLimitKey("portal-food-label", ctx.portalSessionId)');
+    expect(foodLabel).toContain("eq(patients.clientId, client.id)");
+    expect(foodLabel).toContain("eq(patients.practiceId, client.practiceId)");
+    expect(foodLabel).toContain('eq(patients.species, "canine")');
+    expect(foodLabel).toContain("detectUploadMimeType(data)");
+    expect(foodLabel).toContain("readHostedAiAccess(ctx.db, client.practiceId)");
+    expect(foodLabel).toContain("lockPracticeForExternalSideEffects");
+    expect(foodLabel).not.toContain("putObject");
+    expect(foodLabel).not.toContain(".insert(");
+  });
+
   it("projects only client-facing patient fields from pet detail", () => {
     const petDetail = src.slice(
       src.indexOf("  getPetDetail: portalProcedure"),

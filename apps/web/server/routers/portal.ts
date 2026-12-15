@@ -75,6 +75,16 @@ import {
   takeAppointmentSchedulingLock,
 } from "@/lib/scheduling/location";
 import { normalizePortalBrandColor } from "@/lib/portal/branding";
+import {
+  FOOD_LABEL_PHOTO_MAX_BYTES,
+  FoodLabelUnavailableError,
+  readFoodLabelPhoto,
+} from "@/lib/portal/food-label-read";
+import { AgentNotConfiguredError } from "@/lib/agent/runner";
+import { readHostedAiAccess } from "@/lib/billing/ai-access";
+import { recordUsage } from "@/lib/billing/usage";
+import { lockPracticeForExternalSideEffects } from "@/lib/recovery-hold";
+import { detectUploadMimeType } from "@/lib/upload-security";
 import { licensureSettings, lowerFirstWord } from "@/lib/telehealth/tele-advice";
 
 /**
@@ -228,6 +238,20 @@ async function assertPortalIpRateLimit(
     message: input.message,
   });
 }
+
+// Food label photos cost an AI call each: a few per hour is plenty for an
+// owner setting up a feeding guide.
+const PORTAL_FOOD_LABEL_IP_RATE_LIMIT = {
+  limit: 30,
+  windowMs: 60 * 60 * 1000,
+  message: "Too many food label photos. Please type the calories in instead.",
+};
+
+const PORTAL_FOOD_LABEL_SESSION_RATE_LIMIT = {
+  limit: 10,
+  windowMs: 60 * 60 * 1000,
+  message: "Too many food label photos. Please type the calories in instead.",
+};
 
 async function getClientForPortalSession(
   db: any,
@@ -867,6 +891,105 @@ export const portalRouter = createRouter({
           nextDueDate: record.nextDueDate,
         },
       };
+    }),
+
+  /**
+   * Reads a photo of the pet's food package (food type and the printed
+   * calorie statement) to fill in the owner's feeding guide. The photo is
+   * read once and not stored; nothing is written to the pet's record.
+   */
+  readFoodLabel: portalProcedure
+    .input(
+      z.object({
+        token: portalTokenCompatibilityInput,
+        patientId: z.string().guid(),
+        // Base64 JPEG/PNG/WebP, already downsized in the browser.
+        imageBase64: z
+          .string()
+          .min(100)
+          .max(Math.ceil((FOOD_LABEL_PHOTO_MAX_BYTES * 4) / 3) + 4),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      await assertPortalIpRateLimit(ctx.ip, {
+        keyPrefix: "portal-food-label",
+        ...PORTAL_FOOD_LABEL_IP_RATE_LIMIT,
+      });
+      await assertPortalRateLimit({
+        key: portalRateLimitKey("portal-food-label", ctx.portalSessionId),
+        ...PORTAL_FOOD_LABEL_SESSION_RATE_LIMIT,
+      });
+      const client = await getClientForPortalSession(ctx.db, ctx.portalClient);
+
+      const [patient] = await ctx.db
+        .select({ id: patients.id })
+        .from(patients)
+        .where(
+          and(
+            eq(patients.id, input.patientId),
+            eq(patients.clientId, client.id),
+            eq(patients.practiceId, client.practiceId),
+            eq(patients.species, "canine"),
+            inArray(patients.status, PORTAL_RECORD_PATIENT_STATUSES),
+            isNull(patients.deletedAt),
+          ),
+        )
+        .limit(1);
+      if (!patient) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Pet not found" });
+      }
+
+      const data = Buffer.from(input.imageBase64, "base64");
+      const mediaType = detectUploadMimeType(data);
+      if (
+        data.length === 0 ||
+        data.length > FOOD_LABEL_PHOTO_MAX_BYTES ||
+        (mediaType !== "image/jpeg" &&
+          mediaType !== "image/png" &&
+          mediaType !== "image/webp")
+      ) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "That photo couldn't be used. Try taking it again.",
+        });
+      }
+
+      if (!(await lockPracticeForExternalSideEffects(ctx.db, client.practiceId))) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: "Reading food labels is unavailable right now. Please type the calories in.",
+        });
+      }
+      const aiAccess = await readHostedAiAccess(ctx.db, client.practiceId);
+      if (!aiAccess?.allowed) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "Reading food labels is unavailable right now. Please type the calories in.",
+        });
+      }
+
+      try {
+        const reading = await readFoodLabelPhoto({
+          data: new Uint8Array(data),
+          mediaType,
+        });
+        await recordUsage({ practiceId: client.practiceId, kind: "ai_run" });
+        return reading;
+      } catch (e) {
+        if (e instanceof AgentNotConfiguredError) {
+          throw new TRPCError({
+            code: "PRECONDITION_FAILED",
+            message: "Reading food labels is unavailable right now. Please type the calories in.",
+          });
+        }
+        if (e instanceof FoodLabelUnavailableError) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: e.message });
+        }
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "We couldn't read that photo. Try again, or type the calories in.",
+        });
+      }
     }),
 
   getAppointments: portalProcedure

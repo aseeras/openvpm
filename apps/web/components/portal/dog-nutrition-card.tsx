@@ -1,8 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { trpc } from "@/lib/trpc";
+import { foodLabelPhotoToBase64 } from "@/lib/portal/food-label-photo";
+import {
+  labelKcalForType,
+  type FoodLabelReading,
+} from "@/lib/portal/food-label-shared";
 import {
   AlertTriangle,
+  Camera,
   Droplets,
   Leaf,
   Scale,
@@ -161,6 +168,11 @@ export function DogNutritionCard({
   formatDate,
 }: Props) {
   const [state, setState] = useState<Saved>(DEFAULTS);
+  const [labelReading, setLabelReading] = useState<FoodLabelReading | null>(null);
+  const [labelError, setLabelError] = useState<string | null>(null);
+  const [labelBusy, setLabelBusy] = useState(false);
+  const photoInput = useRef<HTMLInputElement>(null);
+  const readFoodLabel = trpc.portal.readFoodLabel.useMutation();
 
   // Remember the owner's answers on this device.
   useEffect(() => {
@@ -181,6 +193,45 @@ export function DogNutritionCard({
       }
       return next;
     });
+  }
+
+  async function onLabelPhoto(file: File | undefined) {
+    if (!file) return;
+    setLabelBusy(true);
+    setLabelError(null);
+    setLabelReading(null);
+    try {
+      const imageBase64 = await foodLabelPhotoToBase64(file);
+      const reading = await readFoodLabel.mutateAsync({
+        patientId: petId,
+        imageBase64,
+      });
+      if (!reading.readable) {
+        setLabelError(
+          reading.retakeTip ||
+            "We couldn't see any food in that photo. Try again closer up, or type the calories in.",
+        );
+        return;
+      }
+      setLabelReading(reading);
+      const value = labelKcalForType(reading);
+      const keepMix = state.foodType === "mix" && reading.foodType === "dry";
+      if (reading.foodType !== "unknown") {
+        update({
+          foodType: keepMix ? "mix" : reading.foodType,
+          labelKcal: value !== null ? String(value) : "",
+        });
+      }
+    } catch (e) {
+      setLabelError(
+        e instanceof Error && e.message
+          ? e.message
+          : "We couldn't read that photo. Try again, or type the calories in.",
+      );
+    } finally {
+      setLabelBusy(false);
+      if (photoInput.current) photoInput.current.value = "";
+    }
   }
 
   const weightKg = latestWeight ? parseFloat(latestWeight.weightKg) : NaN;
@@ -321,6 +372,44 @@ export function DogNutritionCard({
               </span>
             </button>
           ))}
+        </div>
+        <div className="mt-3 rounded-lg border border-dashed border-primary/40 p-3 text-sm">
+          <input
+            ref={photoInput}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="hidden"
+            onChange={(e) => void onLabelPhoto(e.target.files?.[0])}
+          />
+          <button
+            type="button"
+            disabled={labelBusy}
+            onClick={() => photoInput.current?.click()}
+            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 font-medium text-white transition-colors hover:bg-primary/90 disabled:cursor-wait disabled:opacity-70"
+          >
+            <Camera className="h-4 w-4" aria-hidden="true" />
+            {labelBusy ? "Looking at the photo..." : "Take a photo of the food"}
+          </button>
+          <p className="mt-1 text-xs text-gray-500">
+            Photograph the package where it says &quot;Calorie Content&quot;
+            (kcal), or, for food without a label, the food in {petName}&apos;s
+            bowl from above. We fill in the food type and calories for you.
+            The photo isn&apos;t saved.
+          </p>
+          {labelError && (
+            <p role="alert" className="mt-2 text-red-700">
+              {labelError}
+            </p>
+          )}
+          {labelReading && (
+            <LabelReadingSummary
+              reading={labelReading}
+              petName={petName}
+              allergens={allergies.map((a) => a.allergen)}
+              dailyKcal={plan ? Math.round((dailyLow + dailyHigh) / 2) : null}
+            />
+          )}
         </div>
       </fieldset>
 
@@ -757,6 +846,137 @@ export function DogNutritionCard({
         nutrition guideline factors. Food therapy groupings follow common
         holistic (TCVM) teaching, which varies between sources. Every dog is
         different; adjust with your veterinarian&apos;s advice.
+      </p>
+    </div>
+  );
+}
+
+const FOOD_TYPE_WORDS: Record<FoodLabelReading["foodType"], string> = {
+  dry: "Dry kibble",
+  canned: "Canned / wet",
+  fresh: "Fresh / gently cooked",
+  raw: "Raw",
+  home_cooked: "Home-cooked",
+  unknown: "Food type not clear",
+};
+
+function matchesAllergy(food: string, allergens: string[]) {
+  const f = food.toLowerCase();
+  return allergens.some((allergen) => {
+    const a = allergen.toLowerCase().trim();
+    return a.length > 2 && (f.includes(a) || a.includes(f));
+  });
+}
+
+function LabelReadingSummary({
+  reading,
+  petName,
+  allergens,
+  dailyKcal,
+}: {
+  reading: FoodLabelReading;
+  petName: string;
+  allergens: string[];
+  dailyKcal: number | null;
+}) {
+  const value = labelKcalForType(reading);
+  const unit =
+    reading.foodType === "dry"
+      ? "kcal/cup"
+      : reading.foodType === "canned"
+        ? "kcal/can"
+        : "kcal/oz";
+  const foods =
+    reading.source === "bowl"
+      ? reading.items.map((item) => item.name)
+      : reading.ingredients;
+  const allergyHits = foods.filter((food) => matchesAllergy(food, allergens));
+  const name = [reading.brand, reading.productName].filter(Boolean).join(" ");
+  const share =
+    reading.bowlKcal && dailyKcal
+      ? Math.round((reading.bowlKcal / dailyKcal) * 100)
+      : null;
+
+  return (
+    <div className="mt-3 rounded-lg bg-primary/5 p-3">
+      {reading.source === "label" ? (
+        <>
+          <p className="font-medium text-gray-900">
+            Read from the label{name ? `: ${name}` : ""}
+          </p>
+          <p className="text-gray-700">
+            {[
+              FOOD_TYPE_WORDS[reading.foodType],
+              value !== null ? `${value} ${unit}` : null,
+              reading.lifeStage || null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+          {value === null && (
+            <p className="mt-1 text-amber-800">
+              We couldn&apos;t find the calories.{" "}
+              {reading.retakeTip ||
+                "Take a photo of the Calorie Content line, or type it in below."}
+            </p>
+          )}
+          {reading.kcalPerKg && reading.foodType === "dry" && value === null && (
+            <p className="mt-1 text-gray-600">
+              The label shows {reading.kcalPerKg} kcal/kg, but cups need the
+              kcal/cup number.
+            </p>
+          )}
+        </>
+      ) : (
+        <>
+          <p className="font-medium text-gray-900">
+            What we see in the bowl: {FOOD_TYPE_WORDS[reading.foodType]}
+          </p>
+          {reading.items.length > 0 && (
+            <ul className="mt-1 space-y-0.5 text-gray-700">
+              {reading.items.map((item, index) => (
+                <li key={`${item.name}-${index}`}>
+                  {item.name}
+                  {item.grams ? ` · about ${item.grams} g` : ""}
+                  {item.kcal ? ` · ${item.kcal} kcal` : ""}
+                </li>
+              ))}
+            </ul>
+          )}
+          {reading.bowlKcal && (
+            <p className="mt-1 font-medium text-gray-900">
+              This bowl: roughly {reading.bowlKcal} calories
+              {share !== null
+                ? `, about ${share}% of ${petName}'s ${dailyKcal} a day`
+                : ""}
+              .
+            </p>
+          )}
+          {value !== null && (
+            <p className="text-gray-700">
+              Estimated {value} kcal/oz, filled in below.
+            </p>
+          )}
+          <p className="mt-1 text-xs text-gray-500">
+            Portions from a photo are a rough guess ({reading.confidence}{" "}
+            confidence). A kitchen scale is more accurate.
+          </p>
+        </>
+      )}
+      {reading.hazards.length > 0 && (
+        <p className="mt-1 font-medium text-red-700">
+          Not safe for dogs: {reading.hazards.join(", ")}. Remove it, and if{" "}
+          {petName} already ate some, call us or poison control.
+        </p>
+      )}
+      {allergyHits.length > 0 && (
+        <p className="mt-1 font-medium text-red-700">
+          This food has {allergyHits.join(", ")}, which matches {petName}
+          &apos;s allergies on file.
+        </p>
+      )}
+      <p className="mt-1 text-xs text-gray-500">
+        Check it looks right. You can change anything below.
       </p>
     </div>
   );
