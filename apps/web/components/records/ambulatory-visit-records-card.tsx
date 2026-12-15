@@ -39,6 +39,12 @@ import {
 } from "@/lib/records/problem-policy";
 import { isRabiesVaccineName } from "@/lib/records/vaccination-policy";
 import {
+  HERBAL_FORMULA_DATALIST_ID,
+  HerbalFormulaDatalist,
+  HerbalPrescriptionGuard,
+  herbalPrescriptionReady,
+} from "@/components/records/herbal-prescription-guard";
+import {
   PRESCRIPTION_COUNT_MAX,
   PRESCRIPTION_DOSAGE_MAX_LENGTH,
   PRESCRIPTION_FREQUENCY_MAX_LENGTH,
@@ -64,6 +70,7 @@ type PrescriptionForm = {
   endDate: string;
   instructions: string;
   acknowledgeSafetyWarnings: boolean;
+  herbalConfirmed: boolean;
 };
 
 function emptyPrescription(timeZone?: string | null): PrescriptionForm {
@@ -77,6 +84,7 @@ function emptyPrescription(timeZone?: string | null): PrescriptionForm {
     endDate: "",
     instructions: "",
     acknowledgeSafetyWarnings: false,
+    herbalConfirmed: false,
   };
 }
 
@@ -93,12 +101,15 @@ export function AmbulatoryVisitRecordsCard({
   role,
   visitOpen,
   timeZone,
+  herbalPrescriptionsOnly = false,
 }: {
   patientId: string;
   appointmentId: string;
   role?: string | null;
   visitOpen: boolean;
   timeZone?: string | null;
+  /** Practice prescribes herbal formulas and supplements only. */
+  herbalPrescriptionsOnly?: boolean;
 }) {
   const { data: session } = useSession();
   const utils = trpc.useUtils();
@@ -215,6 +226,11 @@ export function AmbulatoryVisitRecordsCard({
     (!prescription.endDate || prescription.endDate >= prescription.startDate) &&
     (!safety.data?.requiresOverride ||
       prescription.acknowledgeSafetyWarnings) &&
+    (!herbalPrescriptionsOnly ||
+      herbalPrescriptionReady(
+        prescription.medicationName,
+        prescription.herbalConfirmed,
+      )) &&
     !createPrescription.isPending;
 
   const activeProblems = (problems.data ?? []).filter(
@@ -498,19 +514,30 @@ export function AmbulatoryVisitRecordsCard({
                   acknowledgeSafetyWarnings:
                     Boolean(safety.data?.warnings.length) &&
                     prescription.acknowledgeSafetyWarnings,
+                  herbalConfirmed:
+                    herbalPrescriptionsOnly && prescription.herbalConfirmed,
                 });
               }}
             >
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 <FieldInput
-                  label="Medication *"
+                  label={
+                    herbalPrescriptionsOnly ? "Herbal formula *" : "Medication *"
+                  }
                   value={prescription.medicationName}
                   maxLength={PRESCRIPTION_MEDICATION_NAME_MAX_LENGTH}
+                  list={
+                    herbalPrescriptionsOnly
+                      ? HERBAL_FORMULA_DATALIST_ID
+                      : undefined
+                  }
                   onChange={(value) => {
                     updatePrescription("medicationName", value);
                     updatePrescription("acknowledgeSafetyWarnings", false);
+                    updatePrescription("herbalConfirmed", false);
                   }}
                 />
+                {herbalPrescriptionsOnly ? <HerbalFormulaDatalist /> : null}
                 <FieldInput
                   label="Dosage *"
                   value={prescription.dosage}
@@ -614,10 +641,20 @@ export function AmbulatoryVisitRecordsCard({
                 )
               ) : null}
 
-              <p className="text-xs text-muted-foreground">
-                Controlled-substance recordkeeping is not automated. Complete
-                the clinic’s required controlled drug log when applicable.
-              </p>
+              {herbalPrescriptionsOnly ? (
+                <HerbalPrescriptionGuard
+                  medicationName={prescription.medicationName}
+                  herbalConfirmed={prescription.herbalConfirmed}
+                  onConfirmChange={(confirmed) =>
+                    updatePrescription("herbalConfirmed", confirmed)
+                  }
+                />
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  Controlled-substance recordkeeping is not automated. Complete
+                  the clinic’s required controlled drug log when applicable.
+                </p>
+              )}
               <div className="flex justify-end">
                 <Button
                   type="submit"
@@ -627,7 +664,9 @@ export function AmbulatoryVisitRecordsCard({
                   {createPrescription.isPending ? (
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                   ) : null}
-                  Save prescription
+                  {herbalPrescriptionsOnly
+                    ? "Save herbal prescription"
+                    : "Save prescription"}
                 </Button>
               </div>
             </form>
@@ -647,6 +686,7 @@ function FieldInput({
   max,
   maxLength,
   step,
+  list,
 }: {
   label: string;
   value: string;
@@ -656,6 +696,7 @@ function FieldInput({
   max?: number;
   maxLength?: number;
   step?: string;
+  list?: string;
 }) {
   return (
     <label className="space-y-1">
@@ -667,6 +708,7 @@ function FieldInput({
         min={min}
         max={max}
         maxLength={maxLength}
+        list={list}
         onChange={(event) => onChange(event.target.value)}
       />
     </label>

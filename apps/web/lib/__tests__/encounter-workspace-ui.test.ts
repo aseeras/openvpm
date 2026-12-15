@@ -383,6 +383,15 @@ describe("clinic encounter workspace", () => {
     expect(workspaceSource).toContain("Took payment at the visit?");
   });
 
+  it("asks about prescriptions only when herbs were prescribed, for herbal-only practices", () => {
+    expect(
+      workspaceSource.split(
+        "ambulatoryProfile?.prescribesMedications !== false &&\n                ambulatoryProfile?.herbalPrescriptionsOnly !== true",
+      ).length - 1,
+    ).toBe(2);
+    expect(workspaceSource).toContain('"Prescribe herbs"');
+  });
+
   it("hides prescribing for practices that do not prescribe", () => {
     expect(workspaceSource).toContain(
       "ambulatoryProfile?.prescribesMedications !== false &&\n                    visitOpenForClinicalEntry",

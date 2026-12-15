@@ -111,6 +111,7 @@ describe("portal tenant branding", () => {
       email: "care@harbor.example",
       timezone: "America/New_York",
       prescribesMedications: true,
+      herbalPrescriptionsOnly: false,
     });
     expect(result.practice).not.toHaveProperty("settings");
     expect(JSON.stringify(result)).not.toContain("must-not-leak");

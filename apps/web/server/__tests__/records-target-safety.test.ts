@@ -171,6 +171,7 @@ describe("records target safety", () => {
         bodyConditionScale: 9,
         compactCloseout: true,
         prescribesMedications: true,
+        herbalPrescriptionsOnly: false,
       },
     });
 

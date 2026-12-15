@@ -893,7 +893,9 @@ export default function EncounterWorkspacePage() {
                           href={`/records?patientId=${appointment.patientId}&appointmentId=${appointmentId}&tab=prescriptions&new=1`}
                         >
                           <Pill className="mr-2 h-4 w-4" />
-                          Prescribe
+                          {ambulatoryProfile?.herbalPrescriptionsOnly
+                            ? "Prescribe herbs"
+                            : "Prescribe"}
                         </Link>
                       </Button>
                     ) : null}
@@ -1003,6 +1005,9 @@ export default function EncounterWorkspacePage() {
               role={role}
               visitOpen={visitOpenForClinicalEntry}
               timeZone={taxConfigQuery.data?.timezone}
+              herbalPrescriptionsOnly={
+                ambulatoryProfile?.herbalPrescriptionsOnly === true
+              }
             />
           ) : null}
 
@@ -1015,7 +1020,8 @@ export default function EncounterWorkspacePage() {
               invoicesQuery={invoicesQuery}
               compact={ambulatoryProfile?.compactCloseout === true}
               prescribesMedications={
-                ambulatoryProfile?.prescribesMedications !== false
+                ambulatoryProfile?.prescribesMedications !== false &&
+                ambulatoryProfile?.herbalPrescriptionsOnly !== true
               }
               soapPlan={ambulatorySoapPlan}
             />
@@ -1041,7 +1047,8 @@ export default function EncounterWorkspacePage() {
               closeoutQuery={closeoutQuery}
               invoicesQuery={invoicesQuery}
               prescribesMedications={
-                ambulatoryProfile?.prescribesMedications !== false
+                ambulatoryProfile?.prescribesMedications !== false &&
+                ambulatoryProfile?.herbalPrescriptionsOnly !== true
               }
             />
           ) : null}

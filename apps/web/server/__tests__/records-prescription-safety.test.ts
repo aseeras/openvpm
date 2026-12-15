@@ -429,6 +429,48 @@ describe("records.createPrescription safety enforcement", () => {
     expect(insertValues).not.toHaveBeenCalled();
   });
 
+  it("refuses drug names for a practice that prescribes herbs only", async () => {
+    const herbalOnly = [
+      { settings: { ambulatoryWorkspace: { herbalPrescriptionsOnly: true } } },
+    ];
+    const { db, insertValues } = createDb({
+      selectResults: [patientRow, [], [], [], herbalOnly],
+    });
+
+    await expect(
+      callerWithDb(db).createPrescription({
+        patientId: PATIENT_ID,
+        medicationName: "Tramadol 50 mg",
+        dosage: "50 mg",
+        frequency: "Every 12 hours",
+        startDate: "2026-06-27",
+        herbalConfirmed: true,
+      }),
+    ).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+      message: expect.stringContaining("looks like a drug"),
+    });
+    expect(insertValues).not.toHaveBeenCalled();
+  });
+
+  it("saves a known herbal formula for a practice that prescribes herbs only", async () => {
+    const herbalOnly = [
+      { settings: { ambulatoryWorkspace: { herbalPrescriptionsOnly: true } } },
+    ];
+    const { db, insertValues } = createDb({
+      selectResults: [patientRow, [], [], [], herbalOnly],
+    });
+
+    await callerWithDb(db).createPrescription({
+      patientId: PATIENT_ID,
+      medicationName: "Du Huo Ji Sheng Tang",
+      dosage: "0.5 g per 10 lb",
+      frequency: "Twice daily",
+      startDate: "2026-06-27",
+    });
+    expect(insertValues).toHaveBeenCalled();
+  });
+
   it("rejects a linked inventory product outside the practice", async () => {
     const { db, insertValues } = createDb({
       selectResults: [patientRow, [], [], [], []],

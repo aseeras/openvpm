@@ -66,6 +66,8 @@ import {
   optionalClinicalTextInput,
 } from "@/lib/records/clinical-inputs";
 import { evaluatePrescriptionSafety } from "@/lib/records/prescription-safety";
+import { checkHerbalPrescription } from "@/lib/records/herbal-prescriptions";
+import { ambulatoryWorkspaceSettings } from "@/lib/ambulatory-workspace";
 import {
   PRESCRIPTION_COUNT_MAX,
   PRESCRIPTION_DOSAGE_MAX_LENGTH,
@@ -299,6 +301,17 @@ async function practiceSettings(ctx: RecordsContext): Promise<{
   };
 }
 
+/** True when the practice prescribes herbal formulas and supplements only. */
+async function herbalPrescriptionsOnly(ctx: RecordsContext): Promise<boolean> {
+  const [practice] = await ctx.db
+    .select({ settings: practices.settings })
+    .from(practices)
+    .where(and(eq(practices.id, ctx.practiceId), isNull(practices.deletedAt)))
+    .limit(1);
+  return ambulatoryWorkspaceSettings(practice?.settings)
+    .herbalPrescriptionsOnly;
+}
+
 async function practiceTimeZone(ctx: RecordsContext): Promise<string | null> {
   return (await practiceSettings(ctx)).timezone;
 }
@@ -452,6 +465,8 @@ const createPrescriptionInput = z
       PRESCRIPTION_INSTRUCTIONS_MAX_LENGTH,
     ),
     acknowledgeSafetyWarnings: z.boolean().default(false),
+    /** Herbal-only practices: prescriber confirms a non-listed herbal product. */
+    herbalConfirmed: z.boolean().default(false),
   })
   .superRefine((input, ctx) => {
     if (
@@ -2852,6 +2867,21 @@ export const recordsRouter = createRouter({
             input.productId,
             input.quantity,
           );
+        }
+
+        // Herbal-only practices: refuse drug names. Throwing here rolls back
+        // the whole transaction, including any stock deduction above.
+        if (await herbalPrescriptionsOnly(txCtx)) {
+          const herbal = checkHerbalPrescription({
+            medicationName: input.medicationName,
+            herbalConfirmed: input.herbalConfirmed,
+          });
+          if (!herbal.ok) {
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message: herbal.message,
+            });
+          }
         }
 
         const [rx] = await tx
