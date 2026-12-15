@@ -46,6 +46,7 @@ import { migrationArchiveRouter } from "./migration-archive";
 import { visitTreatmentPlansRouter } from "./visit-treatment-plans";
 import { recordsReleasesRouter } from "./records-releases";
 import { checkInsRouter } from "./check-ins";
+import { watchRouter } from "./watch";
 
 export const appRouter = createRouter({
   auth: authRouter,
@@ -53,6 +54,7 @@ export const appRouter = createRouter({
   patients: patientsRouter,
   appointments: appointmentsRouter,
   checkIns: checkInsRouter,
+  watch: watchRouter,
   recentClinicalItems: recentClinicalItemsRouter,
   records: recordsRouter,
   billing: billingRouter,
