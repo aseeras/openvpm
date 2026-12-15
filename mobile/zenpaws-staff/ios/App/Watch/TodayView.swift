@@ -5,6 +5,8 @@ struct TodayView: View {
     @State private var day: WatchDay?
     @State private var error: String?
     @State private var loading = false
+    /// Opened from the Ask ZenPaws complication.
+    @State private var openAsk = false
 
     var body: some View {
         List {
@@ -48,6 +50,12 @@ struct TodayView: View {
         .navigationTitle("ZenPaws")
         .navigationDestination(for: WatchVisit.self) { visit in
             VisitView(visit: visit) { await load() }
+        }
+        .navigationDestination(isPresented: $openAsk) {
+            AskView(visit: nil)
+        }
+        .onOpenURL { url in
+            if url.scheme == "zenpawswatch", url.host == "ask" { openAsk = true }
         }
         .task { await load() }
         .refreshable { await load() }
