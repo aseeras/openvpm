@@ -57,6 +57,12 @@ import {
 } from "@/lib/messaging/consent-events";
 import { recordActivationAfterClientCreated } from "@/lib/funnel-events-server";
 import { clientSearchContainsPattern } from "@/lib/clients/search";
+import {
+  CALLER_CLIENT_SOURCE,
+  callerNeedsReview,
+  callerReasonFromNotes,
+  keptCallerNotes,
+} from "@/lib/clients/caller-review";
 
 const clientNameInput = z.string().trim().min(1).max(CLIENT_NAME_MAX_LENGTH);
 const clientEmailInput = z
@@ -110,6 +116,12 @@ const unresolvedInvoiceStatuses = ["draft", "sent", "overdue"] as const;
 const clientManagerProcedure = protectedProcedure.use(
   requireRole("admin", "veterinarian", "technician", "front_desk"),
 );
+// Keeping or removing a phone caller is the practice's call to make with the
+// owner, so it is limited to the veterinarian, admin and front desk.
+const callerDecisionProcedure = protectedProcedure.use(
+  requireRole("admin", "veterinarian", "front_desk"),
+);
+const callerReviewCondition = sql`${clients.notes} ilike '%needs review:%'`;
 type ClientsContext = {
   db: Pick<Database, "select">;
   practiceId: string;
@@ -941,6 +953,273 @@ export const clientsRouter = createRouter({
       }
 
       return { id: client.id, accessToken: rawToken };
+    }),
+
+  /** Clients the phone assistant added that still need a keep/remove decision. */
+  callersToReview: protectedProcedure.query(async ({ ctx }) => {
+    const rows = await ctx.db
+      .select({
+        id: clients.id,
+        firstName: clients.firstName,
+        lastName: clients.lastName,
+        phone: clients.phone,
+        email: clients.email,
+        notes: clients.notes,
+        externalSource: clients.externalSource,
+        createdAt: clients.createdAt,
+      })
+      .from(clients)
+      .where(
+        and(
+          eq(clients.practiceId, ctx.practiceId),
+          activePracticePredicate(ctx.practiceId),
+          isNull(clients.deletedAt),
+          eq(clients.externalSource, CALLER_CLIENT_SOURCE),
+          callerReviewCondition,
+        ),
+      )
+      .orderBy(desc(clients.createdAt))
+      .limit(50);
+    const waiting = rows.filter(callerNeedsReview);
+    const pets = waiting.length
+      ? await ctx.db
+          .select({
+            clientId: patients.clientId,
+            name: patients.name,
+            species: patients.species,
+          })
+          .from(patients)
+          .where(
+            and(
+              eq(patients.practiceId, ctx.practiceId),
+              isNull(patients.deletedAt),
+              inArray(
+                patients.clientId,
+                waiting.map((row) => row.id),
+              ),
+            ),
+          )
+      : [];
+    return waiting.map((row) => ({
+      id: row.id,
+      firstName: row.firstName,
+      lastName: row.lastName,
+      phone: row.phone,
+      email: row.email,
+      createdAt: row.createdAt,
+      reason: callerReasonFromNotes(row.notes),
+      pets: pets
+        .filter((pet) => pet.clientId === row.id)
+        .map((pet) => ({ name: pet.name, species: pet.species })),
+    }));
+  }),
+
+  /** The caller will use the practice: keep the client and clear "Needs review". */
+  keepCaller: callerDecisionProcedure
+    .input(z.object({ id: z.string().guid() }))
+    .mutation(async ({ ctx, input }) => {
+      return ctx.db.transaction(async (tx) => {
+        const [client] = await tx
+          .select({
+            id: clients.id,
+            notes: clients.notes,
+            externalSource: clients.externalSource,
+          })
+          .from(clients)
+          .where(
+            and(
+              eq(clients.id, input.id),
+              eq(clients.practiceId, ctx.practiceId),
+              activePracticePredicate(ctx.practiceId),
+              isNull(clients.deletedAt),
+            ),
+          )
+          .for("update")
+          .limit(1);
+        if (!client) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "Client not found" });
+        }
+        if (!callerNeedsReview(client)) {
+          return { id: client.id, kept: false as const };
+        }
+        const [practice] = await tx
+          .select({ timezone: practices.timezone })
+          .from(practices)
+          .where(eq(practices.id, ctx.practiceId))
+          .limit(1);
+        const dateLabel = new Intl.DateTimeFormat("en-US", {
+          timeZone: practice?.timezone ?? "America/New_York",
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+        }).format(new Date());
+        await tx
+          .update(clients)
+          .set({
+            notes: keptCallerNotes(client.notes, {
+              confirmedBy: ctx.session.user.name,
+              dateLabel,
+            }),
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(clients.id, client.id),
+              eq(clients.practiceId, ctx.practiceId),
+              isNull(clients.deletedAt),
+            ),
+          );
+        return { id: client.id, kept: true as const };
+      });
+    }),
+
+  /**
+   * The caller is not going to use the practice: remove the client and the
+   * pet the phone assistant added. Only for callers still waiting for review,
+   * and never when visits, requests or open invoices were added since.
+   */
+  removeCaller: callerDecisionProcedure
+    .input(z.object({ id: z.string().guid() }))
+    .mutation(async ({ ctx, input }) => {
+      await ctx.db.transaction(async (tx) => {
+        const [client] = await tx
+          .select({
+            id: clients.id,
+            notes: clients.notes,
+            externalSource: clients.externalSource,
+          })
+          .from(clients)
+          .where(
+            and(
+              eq(clients.id, input.id),
+              eq(clients.practiceId, ctx.practiceId),
+              activePracticePredicate(ctx.practiceId),
+              isNull(clients.deletedAt),
+            ),
+          )
+          .for("update")
+          .limit(1);
+        if (!client) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "Client not found" });
+        }
+        if (!callerNeedsReview(client)) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message:
+              "Only new phone callers that are still waiting for review can be removed here.",
+          });
+        }
+
+        const clientPets = await tx
+          .select({ id: patients.id, externalSource: patients.externalSource })
+          .from(patients)
+          .where(
+            and(
+              eq(patients.clientId, client.id),
+              eq(patients.practiceId, ctx.practiceId),
+              isNull(patients.deletedAt),
+            ),
+          );
+        if (
+          clientPets.some((pet) => pet.externalSource !== CALLER_CLIENT_SOURCE)
+        ) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message:
+              "A pet was added to this client by hand, so it can't be removed here. Keep the client instead, or ask an admin.",
+          });
+        }
+
+        const [appointment] = await tx
+          .select({ id: appointments.id })
+          .from(appointments)
+          .where(
+            and(
+              eq(appointments.clientId, client.id),
+              eq(appointments.practiceId, ctx.practiceId),
+              isNull(appointments.deletedAt),
+              inArray(appointments.status, activeSchedulingStatuses),
+            ),
+          )
+          .limit(1);
+        if (appointment) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message:
+              "This caller has a visit on the schedule. Cancel the visit first, or keep the client.",
+          });
+        }
+
+        const [waiting] = await tx
+          .select({ id: appointmentWaitlist.id })
+          .from(appointmentWaitlist)
+          .where(
+            and(
+              eq(appointmentWaitlist.clientId, client.id),
+              eq(appointmentWaitlist.practiceId, ctx.practiceId),
+              eq(appointmentWaitlist.status, "waiting"),
+              isNull(appointmentWaitlist.deletedAt),
+            ),
+          )
+          .limit(1);
+        if (waiting) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message:
+              "This caller has a visit request waiting. Resolve it first, or keep the client.",
+          });
+        }
+
+        const [invoice] = await tx
+          .select({ id: invoices.id })
+          .from(invoices)
+          .where(
+            and(
+              eq(invoices.clientId, client.id),
+              eq(invoices.practiceId, ctx.practiceId),
+              isNull(invoices.deletedAt),
+              inArray(invoices.status, unresolvedInvoiceStatuses),
+            ),
+          )
+          .limit(1);
+        if (invoice) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message:
+              "This caller has an open invoice. Resolve it first, or keep the client.",
+          });
+        }
+
+        const now = new Date();
+        if (clientPets.length) {
+          await tx
+            .update(patients)
+            .set({ deletedAt: now })
+            .where(
+              and(
+                eq(patients.practiceId, ctx.practiceId),
+                eq(patients.clientId, client.id),
+                eq(patients.externalSource, CALLER_CLIENT_SOURCE),
+                isNull(patients.deletedAt),
+              ),
+            );
+        }
+        const [removed] = await tx
+          .update(clients)
+          .set({ deletedAt: now })
+          .where(
+            and(
+              eq(clients.id, client.id),
+              eq(clients.practiceId, ctx.practiceId),
+              isNull(clients.deletedAt),
+            ),
+          )
+          .returning({ id: clients.id });
+        if (!removed) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "Client not found" });
+        }
+      });
+      return { id: input.id, removed: true as const };
     }),
 
   delete: protectedProcedure
