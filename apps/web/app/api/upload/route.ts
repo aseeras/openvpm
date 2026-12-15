@@ -27,6 +27,7 @@ import {
   CARDIAC_WORKUP_SOURCE,
   EKO_VET_SOURCE,
   GAIT_PT_PLAN_SOURCE,
+  FOOD_PHOTO_DOCUMENT_TYPE,
   GAIT_VIDEO_SOURCE,
 } from "@/lib/records/file-kinds";
 import { checksumSha256Hex } from "@/lib/file-replication";
@@ -220,6 +221,10 @@ export async function POST(req: NextRequest) {
       // A clinical photo (for example a tongue photo for a holistic workup)
       // joins the patient's photos without replacing the profile picture.
       const clinicalPhoto = formData.get("purpose") === "clinical";
+      // A photo of the pet's food or its label, taken by staff (for example
+      // on a house call) for the Nutrition page. Saved with the owner's
+      // food photos in Documents.
+      const foodPhoto = formData.get("purpose") === "food";
       // Files imported from an Eko Vet+ digital stethoscope (PDF report,
       // heart sound recordings, murmur images) are tagged so the chart can
       // offer review of the report's findings.
@@ -341,6 +346,13 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      if (foodPhoto && !mimeType.startsWith("image/")) {
+        return NextResponse.json(
+          { error: "A food photo must be a JPG, PNG, or WebP image" },
+          { status: 400 },
+        );
+      }
+
       if (!gaitVideo && !uploadBytesMatchMimeType(mimeType, buffer)) {
         return NextResponse.json(
           { error: "File contents do not match the declared file type" },
@@ -387,6 +399,10 @@ export async function POST(req: NextRequest) {
           entityType: dashboardCategory === "branding" ? "practice" : "patient",
           entityId: dashboardCategory === "branding" ? practiceId : patientId!,
           patientId: dashboardCategory !== "branding" ? patientId : null,
+          documentType:
+            foodPhoto && dashboardCategory === "documents"
+              ? FOOD_PHOTO_DOCUMENT_TYPE
+              : null,
         });
       });
       if (!reservation) {

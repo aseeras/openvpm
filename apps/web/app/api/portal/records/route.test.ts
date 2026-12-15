@@ -103,14 +103,17 @@ function uploadRequest({
   file = new File([PDF_BYTES], "old-vet-records.pdf", { type: "application/pdf" }),
   patientId = PET_ID,
   headers = {},
+  kind,
 }: {
   file?: File;
   patientId?: string;
   headers?: Record<string, string>;
+  kind?: string;
 } = {}) {
   const body = new FormData();
   body.append("file", file);
   body.append("patientId", patientId);
+  if (kind) body.append("kind", kind);
   body.append("note", "From our old vet");
   return new NextRequest("https://app.example.test/api/portal/records", {
     method: "POST",
@@ -193,6 +196,39 @@ describe("portal records upload", () => {
       }),
     );
     expect(mocks.queueInboxAlert).toHaveBeenCalledTimes(1);
+  });
+
+  it("files an owner's food photo for the Nutrition page", async () => {
+    queueHappyPath();
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1]);
+    const response = await POST(
+      uploadRequest({
+        file: new File([jpeg], "Biscuit food photo.jpg", { type: "image/jpeg" }),
+        kind: "food",
+      }),
+    );
+    expect(response.status).toBe(201);
+    expect(mocks.reserveManagedUpload).toHaveBeenCalledWith(
+      mocks.tx,
+      expect.objectContaining({
+        category: "documents",
+        source: `portal:${CLIENT_ID}`,
+        documentType: "food_photo",
+        mimeType: "image/jpeg",
+      }),
+    );
+    expect(mocks.insertValues).toHaveBeenCalledWith(
+      expect.objectContaining({
+        subject: "Food photo sent in the portal for Biscuit",
+        content: expect.stringContaining("Nutrition page"),
+      }),
+    );
+  });
+
+  it("only takes photos as food photos", async () => {
+    queueHappyPath();
+    expect((await POST(uploadRequest({ kind: "food" }))).status).toBe(400);
+    expect(mocks.reserveManagedUpload).not.toHaveBeenCalled();
   });
 
   it("accepts an X-ray DICOM file with no browser type", async () => {
