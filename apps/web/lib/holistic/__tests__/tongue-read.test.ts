@@ -34,6 +34,22 @@ const GOOD_REPLY = {
     { name: "Kidney Yang deficiency", confidence: "low", why: ["Pale, wet"] },
     { name: "Fourth pattern", confidence: "low", why: [] },
   ],
+  herbs: [
+    {
+      formula: "si jun zi tang",
+      forPattern: "Spleen Qi deficiency with Damp",
+      why: "Tonifies Spleen Qi",
+      cautions: "Confirm with pulse and appetite first",
+    },
+    {
+      formula: "Shen Tong Zhu Yu Tang",
+      forPattern: "Blood deficiency",
+      why: "Moves Blood",
+      cautions: "",
+    },
+    { formula: "Made Up Tea", forPattern: "Kidney Yang deficiency", why: "x", cautions: "" },
+    { formula: "Gui Pi Tang", forPattern: "Blood deficiency", why: "y", cautions: "" },
+  ],
   confounders: ["Recent drink can make it look wetter"],
   chartLine: "Pale pink, slightly swollen with tooth marks, wet, thin white coat",
   uncertainty: "One photo under indoor light; confirm in person.",
@@ -94,6 +110,47 @@ describe("parseTongueReading", () => {
     expect(reading.uncertainty).not.toMatch(/0\.5 g/);
   });
 
+  it("keeps up to three herb suggestions, matched to the formula list", () => {
+    const reading = parseTongueReading(JSON.stringify(GOOD_REPLY))!;
+    expect(reading.herbs).toHaveLength(3);
+    expect(reading.herbs[0]).toMatchObject({
+      formula: "Si Jun Zi Tang",
+      forPattern: "Spleen Qi deficiency with Damp",
+      inReference: true,
+    });
+    // Reference cautions are always added.
+    expect(reading.herbs[1].cautions).toMatch(/anticoagulants/);
+    expect(reading.herbs[2]).toMatchObject({ formula: "Made Up Tea", inReference: false });
+  });
+
+  it("strips doses from herb suggestions", () => {
+    const reading = parseTongueReading(
+      JSON.stringify({
+        ...GOOD_REPLY,
+        herbs: [
+          {
+            formula: "Si Jun Zi Tang",
+            forPattern: "Spleen Qi deficiency",
+            why: "Give 0.5 g/10 kg BID",
+            cautions: "",
+          },
+        ],
+      }),
+    )!;
+    expect(reading.herbs[0].why).not.toMatch(/0\.5 g/);
+  });
+
+  it("gives no herbs without a pattern or a readable photo", () => {
+    const noPatterns = parseTongueReading(
+      JSON.stringify({ ...GOOD_REPLY, patterns: [] }),
+    )!;
+    expect(noPatterns.herbs).toEqual([]);
+    const unusable = parseTongueReading(
+      JSON.stringify({ ...GOOD_REPLY, photoQuality: "unusable" }),
+    )!;
+    expect(unusable.herbs).toEqual([]);
+  });
+
   it("rejects replies with nothing usable", () => {
     expect(parseTongueReading("not json")).toBeNull();
     expect(parseTongueReading("{}")).toBeNull();
@@ -117,12 +174,16 @@ describe("tongue reading text", () => {
     expect(text).toContain("draft, for veterinarian review");
     expect(text).toContain(TONGUE_READING_RELIABILITY_NOTE);
     expect(text).toContain("Spleen Qi deficiency with Damp (moderate confidence)");
+    expect(text).toContain("Herbs to consider (suggestions for the veterinarian, no doses)");
+    expect(text).toContain("- Si Jun Zi Tang for Spleen Qi deficiency with Damp");
+    expect(text).toContain("Made Up Tea for Kidney Yang deficiency: x (not on the practice formula list; check it)");
   });
 });
 
 describe("tongue prompt", () => {
-  it("rules out treatment and asks for photo problems", () => {
-    expect(TONGUE_READ_SYSTEM_PROMPT).toMatch(/Do NOT suggest treatment/);
+  it("asks for herbs without doses, and for photo problems", () => {
+    expect(TONGUE_READ_SYSTEM_PROMPT).toMatch(/recommend Chinese herbal formulas/);
+    expect(TONGUE_READ_SYSTEM_PROMPT).toMatch(/never give doses/);
     expect(TONGUE_READ_SYSTEM_PROMPT).toMatch(/white balance/);
     expect(TONGUE_READ_SYSTEM_PROMPT).toMatch(/Chow Chow/);
   });
@@ -135,5 +196,18 @@ describe("tongue prompt", () => {
     });
     expect(prompt).toContain("<note>\nPanting after a walk\n</note>");
     expect(prompt).toContain("Breed: Labrador");
+    expect(prompt).toContain("HERBAL FORMULAS (prefer these):");
+    expect(prompt).toContain("Current medications: none recorded");
+  });
+
+  it("lists medications and allergies for herb cautions", () => {
+    const prompt = buildTongueReadPrompt({
+      patient: { species: "canine", breed: null, dob: null },
+      medications: [{ name: "Carprofen", dosage: "75 mg", frequency: "BID" }],
+      allergies: [{ allergen: "Chicken", severity: "mild" }],
+      photo: { data: new Uint8Array(), mediaType: "image/jpeg" },
+    });
+    expect(prompt).toContain("- Carprofen, 75 mg, BID");
+    expect(prompt).toContain("Allergies: Chicken (mild)");
   });
 });

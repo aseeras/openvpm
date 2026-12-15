@@ -7,6 +7,7 @@ import {
   Check,
   Copy,
   Glasses,
+  Leaf,
   Loader2,
   ScanEye,
 } from "lucide-react";
@@ -47,7 +48,8 @@ const QUALITY: Record<
 /**
  * "Read tongue from photo" on the holistic workup. A new tongue photo (phone
  * camera or glasses) is saved to the chart and read straight away; a photo
- * already on the chart is read with one tap. The reading is a draft: the
+ * already on the chart is read with one tap. The reading is a draft, with
+ * herbal formulas to consider for the patterns it suggests (no doses): the
  * vet edits the one-line summary into the Tongue box before the workup.
  */
 export function TongueReader({
@@ -126,7 +128,7 @@ export function TongueReader({
           </p>
           <p className="text-xs text-muted-foreground">
             Take a tongue photo and the AI describes colour, coat, shape and
-            moisture, with possible patterns. A draft for you to check.
+            moisture, with possible patterns and herbs to consider. A draft for you to check.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -336,6 +338,43 @@ export function TongueReadingCard({
                     {p.why.length > 0 && (
                       <span className="block text-xs text-muted-foreground">
                         {p.why.join("; ")}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {reading.herbs.length > 0 && (
+            <div className="space-y-1 rounded-md border border-emerald-200 bg-emerald-50/60 p-2">
+              <p className="flex items-center gap-1.5 text-sm font-semibold">
+                <Leaf className="h-4 w-4 text-emerald-700" />
+                Herbs to consider
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Suggestions for the veterinarian to review, not a prescription. No
+                doses: confirm the pattern in person first and decide whether and how
+                much to give.
+              </p>
+              <ul className="space-y-1.5">
+                {reading.herbs.map((h) => (
+                  <li key={h.formula} className="text-sm">
+                    <span className="font-medium">{h.formula}</span>
+                    {h.forPattern && (
+                      <span className="text-muted-foreground"> for {h.forPattern}</span>
+                    )}
+                    {!h.inReference && (
+                      <Badge variant="warning" className="ml-2">
+                        Not on formula list
+                      </Badge>
+                    )}
+                    {h.why && (
+                      <span className="block text-xs text-muted-foreground">{h.why}</span>
+                    )}
+                    {h.cautions && (
+                      <span className="block text-xs text-amber-800">
+                        <span className="font-semibold">Cautions:</span> {h.cautions}
                       </span>
                     )}
                   </li>

@@ -11,6 +11,10 @@ import { EmptyState } from "@/components/common/empty-state";
 import { TableSkeleton } from "@/components/common/loading";
 import { CLIENT_SEARCH_MAX_LENGTH } from "@/lib/clients/policy";
 import { formatClinicalDate } from "@/lib/records/clinical-dates";
+import {
+  CallersToReviewPanel,
+  canDecideCallerRole,
+} from "@/components/clients/caller-review";
 
 function canManageClientsRole(role?: string | null): boolean {
   return (
@@ -59,6 +63,12 @@ export default function ClientsPage() {
           </Button>
         )}
       </div>
+
+      {!hasSearch ? (
+        <CallersToReviewPanel
+          canDecide={canDecideCallerRole(session?.user?.role)}
+        />
+      ) : null}
 
       <div className="mt-6 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:gap-4">
         <div className="relative w-full min-w-0 sm:max-w-sm sm:flex-1">

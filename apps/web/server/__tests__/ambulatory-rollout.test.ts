@@ -37,6 +37,7 @@ describe("ambulatory workspace rollout", () => {
       bodyConditionScale: 5,
       compactCloseout: false,
       prescribesMedications: true,
+      herbalPrescriptionsOnly: false,
     });
   });
 

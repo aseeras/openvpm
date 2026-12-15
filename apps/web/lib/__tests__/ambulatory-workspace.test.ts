@@ -16,6 +16,7 @@ describe("ambulatory workspace settings", () => {
       bodyConditionScale: 9,
       compactCloseout: true,
       prescribesMedications: true,
+      herbalPrescriptionsOnly: false,
     });
   });
 
@@ -35,6 +36,7 @@ describe("ambulatory workspace settings", () => {
       bodyConditionScale: 5,
       compactCloseout: true,
       prescribesMedications: true,
+      herbalPrescriptionsOnly: false,
     });
   });
 
@@ -49,6 +51,28 @@ describe("ambulatory workspace settings", () => {
         ambulatoryWorkspace: { enabled: true, prescribesMedications: "no" },
       }).prescribesMedications,
     ).toBe(true);
+  });
+
+  it("limits prescriptions to herbs only while prescribing is on", () => {
+    expect(
+      ambulatoryWorkspaceSettings({
+        ambulatoryWorkspace: { herbalPrescriptionsOnly: true },
+      }).herbalPrescriptionsOnly,
+    ).toBe(true);
+    // Herbal-only means nothing once prescribing is off.
+    expect(
+      ambulatoryWorkspaceSettings({
+        ambulatoryWorkspace: {
+          prescribesMedications: false,
+          herbalPrescriptionsOnly: true,
+        },
+      }).herbalPrescriptionsOnly,
+    ).toBe(false);
+    expect(
+      ambulatoryWorkspaceSettings({
+        ambulatoryWorkspace: { herbalPrescriptionsOnly: "yes" },
+      }).herbalPrescriptionsOnly,
+    ).toBe(false);
   });
 
   it("fails closed for malformed settings", () => {
@@ -67,6 +91,7 @@ describe("ambulatory workspace settings", () => {
       bodyConditionScale: 9,
       compactCloseout: true,
       prescribesMedications: true,
+      herbalPrescriptionsOnly: false,
     });
   });
 });

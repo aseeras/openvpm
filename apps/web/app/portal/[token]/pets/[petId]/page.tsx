@@ -164,7 +164,11 @@ export default function PetDetailPage() {
   const tabs: { key: Tab; label: string; count: number }[] = ([
     { key: "visits", label: "Visit summaries", count: data.visitSummaries.length },
     { key: "vaccinations", label: "Vaccinations", count: data.vaccinations.length },
-    { key: "prescriptions", label: "Prescriptions", count: data.prescriptions.length },
+    {
+      key: "prescriptions",
+      label: data.practice.herbalPrescriptionsOnly ? "Herbal formulas" : "Prescriptions",
+      count: data.prescriptions.length,
+    },
     { key: "weights", label: "Weight History", count: data.weights.length },
   ] as { key: Tab; label: string; count: number }[]).filter(
     // Practices that never prescribe show no empty Prescriptions tab.
@@ -332,7 +336,9 @@ export default function PetDetailPage() {
                     )}
                     {visit.medications.length > 0 && (
                       <div>
-                        <dt className="font-medium text-gray-900">Medications</dt>
+                        <dt className="font-medium text-gray-900">
+                          {data.practice.herbalPrescriptionsOnly ? "Herbal formulas" : "Medications"}
+                        </dt>
                         <dd>
                           <ul className="space-y-1 text-gray-700">
                             {visit.medications.map((medication, index) => (
@@ -466,7 +472,9 @@ export default function PetDetailPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-gray-200 text-left text-gray-500">
-                    <th className="pb-2 font-medium">Medication</th>
+                    <th className="pb-2 font-medium">
+                      {data.practice.herbalPrescriptionsOnly ? "Herbal formula" : "Medication"}
+                    </th>
                     <th className="pb-2 font-medium">Dosage</th>
                     <th className="pb-2 font-medium">Frequency</th>
                     <th className="pb-2 font-medium">Refills</th>
