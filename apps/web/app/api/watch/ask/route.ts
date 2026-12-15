@@ -24,7 +24,7 @@ import {
  * assistant's "Allow this change" button does.
  */
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 90;
 
 const turn = z.object({
   role: z.enum(["user", "assistant"]),

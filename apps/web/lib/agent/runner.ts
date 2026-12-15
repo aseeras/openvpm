@@ -120,7 +120,7 @@ export function buildRunContextPrompt(input: {
   }
   if (input.hints?.watch) {
     lines.push(
-      "They are asking from an Apple Watch: the answer is shown on a small screen and read aloud. Use plain sentences with no links, Markdown, tables or ids. Answer the question fully, but put the answer first and leave out filler; for lists, one short line per item. They can ask follow-up questions. If a change is needed, use the tool as usual; if write tools are disabled, say in one or two sentences exactly what you would save and ask them to tap Yes to save it.",
+      "They are asking from an Apple Watch: the answer is shown on a small screen and read aloud. Use plain sentences with no links, Markdown, tables or ids. Answer the question fully, but put the answer first and leave out filler; for lists, one short line per item. They can ask follow-up questions. You can do anything the VPM app can do: use the dedicated tools first, and for anything else find the app's action with vpm_find_actions, then use vpm_read or vpm_change. If a change is needed, use the tool as usual; if write tools are disabled, say in one or two sentences exactly what you would save and ask them to tap Yes to save it.",
     );
   }
   if (input.hints?.voice) {
@@ -419,7 +419,9 @@ function buildToolSet(
   sink: AgentToolCall[],
 ): ToolSet {
   const entries = AGENT_TOOLS.filter(
-    (t) => !t.requiresStaffUser || Boolean(ctx.staffUser),
+    (t) =>
+      (!t.requiresStaffUser || Boolean(ctx.staffUser)) &&
+      (!t.requiresVpm || Boolean(ctx.vpm)),
   ).map(
     (t) =>
       [

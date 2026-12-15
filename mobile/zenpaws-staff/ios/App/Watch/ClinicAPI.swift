@@ -48,7 +48,7 @@ enum ClinicAPI {
         }
         if let visit { body["context"] = ["appointmentId": visit.id] }
         if approved { body["approved"] = true }
-        let data = try await send("api/watch/ask", method: "POST", body: body, timeout: 60)
+        let data = try await send("api/watch/ask", method: "POST", body: body, timeout: 90)
         let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         guard let answer = json?["answer"] as? String, !answer.isEmpty else {
             throw ClinicError.message("I couldn't get an answer. Try again.")

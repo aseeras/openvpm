@@ -26,6 +26,7 @@ import {
   morningBriefingFromSettings,
 } from "@/lib/agent/morning-briefing";
 import { billingEnforced } from "@/lib/billing/plans";
+import { vpmBridge } from "../agent-vpm-bridge";
 import { readHostedAiAccess } from "@/lib/billing/ai-access";
 
 export { AGENT_INSTRUCTION_MAX_LENGTH } from "@/lib/agent/policy";
@@ -246,6 +247,10 @@ export const agentRouter = createRouter({
               role: ctx.user.role,
             },
             postCommitEffect: ctx.postCommitEffect,
+            // The Apple Watch assistant can use every VPM app action.
+            vpm: input.watch
+              ? vpmBridge({ db: ctx.db, session: ctx.session, ip: ctx.ip })
+              : undefined,
           },
         });
       } catch (e) {

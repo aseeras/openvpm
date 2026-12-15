@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { VPM_TOOLS } from "./vpm-tools";
 import {
   eq,
   and,
@@ -317,6 +318,59 @@ const findClient: AgentTool = {
       )
       .limit(10);
     return rows;
+  },
+};
+
+const findPatient: AgentTool = {
+  name: "find_patient",
+  description:
+    "Search patients (pets) by the pet's name or the owner's name, email or phone. Use this to bring up a patient, e.g. 'Bear' or 'Smith'. Returns up to 10 matches with patient and owner ids, species, breed and status.",
+  inputSchema: {
+    type: "object",
+    properties: { query: { type: "string", description: "Pet name, or owner name, email or phone fragment" } },
+    required: ["query"],
+  },
+  zod: z.object({ query: agentSearchQueryInput }),
+  readOnly: true,
+  async execute(args, ctx) {
+    const { query } = this.zod.parse(args) as { query: string };
+    const pattern = `%${query}%`;
+    return ctx.db
+      .select({
+        patientId: patients.id,
+        name: patients.name,
+        species: patients.species,
+        breed: patients.breed,
+        status: patients.status,
+        clientId: clients.id,
+        ownerFirstName: clients.firstName,
+        ownerLastName: clients.lastName,
+        ownerPhone: clients.phone,
+      })
+      .from(patients)
+      .innerJoin(
+        clients,
+        and(
+          eq(clients.id, patients.clientId),
+          eq(clients.practiceId, ctx.practiceId),
+          isNull(clients.deletedAt),
+        ),
+      )
+      .where(
+        and(
+          eq(patients.practiceId, ctx.practiceId),
+          isNull(patients.deletedAt),
+          or(
+            ilike(patients.name, pattern),
+            ilike(clients.firstName, pattern),
+            ilike(clients.lastName, pattern),
+            ilike(clients.email, pattern),
+            ilike(clients.phone, pattern),
+          ),
+        ),
+      )
+      .orderBy(patients.name)
+      .limit(10);
   },
 };
 
@@ -961,6 +1015,7 @@ const findOpenSlotsTool: AgentTool = {
 
 export const AGENT_TOOLS: AgentTool[] = [
   findClient,
+  findPatient,
   getPatientSummary,
   listLocations,
   listAppointments,
@@ -972,6 +1027,7 @@ export const AGENT_TOOLS: AgentTool[] = [
   recordVitalSigns,
   ...VET_ASSISTANT_TOOLS,
   ...ACUPUNCTURE_TOOLS,
+  ...VPM_TOOLS,
 ];
 
 export function getTool(name: string): AgentTool | undefined {

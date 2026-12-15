@@ -27,6 +27,27 @@ export interface AgentToolContext {
    */
   staffUser?: AgentStaffUser;
   postCommitEffect?: (effect: (rootDb: Database) => Promise<void>) => void;
+  /**
+   * The VPM app's own actions (its tRPC procedures), run as the signed-in
+   * staff member. Present only for runs that offer them (the Apple Watch),
+   * which turns on the `vpm_*` tools.
+   */
+  vpm?: AgentVpmBridge;
+}
+
+/** One action of the VPM app that the assistant may use. */
+export interface VpmAction {
+  /** The procedure path, e.g. "appointments.reschedule". */
+  path: string;
+  /** "read" runs freely; "change" needs the clinician's approval. */
+  kind: "read" | "change";
+  /** JSON Schema of the input, when it can be described. */
+  input?: unknown;
+}
+
+export interface AgentVpmBridge {
+  actions(): Promise<VpmAction[]>;
+  call(path: string, input: unknown): Promise<unknown>;
 }
 
 export type AgentWriteApiScope = "appointments:write" | "records:write";
@@ -42,6 +63,8 @@ export interface AgentTool {
   requiredApiScopes?: AgentWriteApiScope[];
   /** Only offered to runs made by a signed-in staff member. */
   requiresStaffUser?: boolean;
+  /** Only offered when the run has the VPM app's actions (`ctx.vpm`). */
+  requiresVpm?: boolean;
   execute(args: unknown, ctx: AgentToolContext): Promise<unknown>;
 }
 
