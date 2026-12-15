@@ -38,6 +38,11 @@ import {
   formatClinicalDateTime,
 } from "@/lib/records/clinical-dates";
 import { communicationStatusLabel } from "@/lib/communications/status";
+import { callerNeedsReview } from "@/lib/clients/caller-review";
+import {
+  CallerDecisionBanner,
+  canDecideCallerRole,
+} from "@/components/clients/caller-review";
 
 const speciesEmoji: Record<string, string> = PATIENT_SPECIES_EMOJI;
 
@@ -180,6 +185,14 @@ export default function ClientDetailPage() {
         <ArrowLeft className="mr-2 h-4 w-4" />
         Back to Clients
       </Button>
+
+      {callerNeedsReview(client) ? (
+        <CallerDecisionBanner
+          clientId={client.id}
+          name={`${client.firstName} ${client.lastName}`}
+          canDecide={canDecideCallerRole(session?.user?.role)}
+        />
+      ) : null}
 
       <div className="rounded-lg border border-border bg-card p-6">
         <div className="flex items-start justify-between">
