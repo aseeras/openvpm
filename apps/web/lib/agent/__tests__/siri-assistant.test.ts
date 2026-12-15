@@ -55,3 +55,16 @@ describe("voice runs", () => {
     expect(route).toContain("context: input.data.context");
   });
 });
+
+describe("watch runs", () => {
+  it("tell the model about the small screen and the Yes tap, without the brief voice rule", () => {
+    const prompt = buildRunContextPrompt({
+      now: new Date("2026-11-02T12:00:00Z"),
+      timeZone: "America/New_York",
+      hints: { watch: true },
+    });
+    expect(prompt).toContain("Apple Watch");
+    expect(prompt).toContain("tap Yes");
+    expect(prompt).not.toContain("Keep it brief");
+  });
+});
