@@ -104,6 +104,7 @@ describe("agent tool registry", () => {
       "book_appointment",
       "record_vital_signs",
       "save_soap_draft",
+      "vpm_change",
     ]);
   });
 
@@ -119,6 +120,7 @@ describe("agent tool registry", () => {
       book_appointment: ["appointments:write"],
       record_vital_signs: ["records:write"],
       save_soap_draft: ["records:write"],
+      vpm_change: ["appointments:write", "records:write"],
     });
   });
 
