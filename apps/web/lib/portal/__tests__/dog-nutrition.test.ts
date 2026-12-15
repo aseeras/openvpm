@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  DOG_FOOD_TYPES,
+  FOOD_THERAPY,
   bodyConditionOn9,
+  estimatedIdealWeightKg,
+  foodMatchesAllergy,
+  foodTherapyPortions,
+  formatPortion,
+  weightChangePlan,
+  weightLossDailyKcal,
   dogLifeStage,
   dogNutritionPlan,
   restingEnergyKcal,
@@ -139,5 +147,79 @@ describe("dog nutrition guide", () => {
     expect(dogNutritionPlan({ ...base, weightKg: 0 })).toBeNull();
     expect(dogNutritionPlan({ ...base, weightKg: Number.NaN })).toBeNull();
     expect(dogNutritionPlan({ ...base, weightKg: 500 })).toBeNull();
+  });
+});
+
+
+describe("food types", () => {
+  it("offers every food type with a sane typical calorie value", () => {
+    for (const info of Object.values(DOG_FOOD_TYPES)) {
+      expect(info.typicalKcalPerUnit).toBeGreaterThanOrEqual(info.minKcalPerUnit);
+      expect(info.typicalKcalPerUnit).toBeLessThanOrEqual(info.maxKcalPerUnit);
+    }
+  });
+
+  it("formats cups and cans to the quarter and ounces to whole numbers", () => {
+    expect(formatPortion(2.13, "cup")).toBe("2.25 cups");
+    expect(formatPortion(1.02, "can")).toBe("1 can");
+    expect(formatPortion(0.5, "cup")).toBe("0.5 cups");
+    expect(formatPortion(16.4, "oz")).toBe("16 oz");
+  });
+});
+
+describe("food therapy", () => {
+  it("splits a home-cooked bowl half protein, a quarter veg, a quarter grain", () => {
+    const bowl = foodTherapyPortions(612.5);
+    // 0.5*1.7 + 0.25*0.3 + 0.25*1.2 = 1.225 kcal/g
+    expect(bowl.totalGrams).toBe(500);
+    expect(bowl.proteinGrams).toBe(250);
+    expect(bowl.vegetableGrams).toBe(125);
+    expect(bowl.grainGrams).toBe(125);
+  });
+
+  it("has warming, neutral and cooling food lists", () => {
+    expect(FOOD_THERAPY.warming.proteins).toContain("Lamb");
+    expect(FOOD_THERAPY.cooling.proteins).toContain("Rabbit");
+    expect(FOOD_THERAPY.neutral.proteins).toContain("Beef");
+  });
+
+  it("flags foods that match an allergy on file", () => {
+    expect(foodMatchesAllergy("Chicken", ["chicken protein"])).toBe(true);
+    expect(foodMatchesAllergy("Whitefish (wild-caught)", ["Whitefish"])).toBe(true);
+    expect(foodMatchesAllergy("Lamb", ["Chicken"])).toBe(false);
+  });
+});
+
+describe("weight plans", () => {
+  it("plans weight loss at about 1% a week with 2-week weigh-ins", () => {
+    const plan = weightChangePlan(30, 27, "lose")!;
+    expect(plan.direction).toBe("lose");
+    expect(plan.weeks).toBe(11);
+    expect(plan.checkIns.map((c) => c.week)).toEqual([2, 4, 6, 8, 10, 11]);
+    expect(plan.checkIns[0]!.targetKg).toBeCloseTo(30 * 0.99 * 0.99, 5);
+    expect(plan.checkIns.at(-1)!.targetKg).toBe(27);
+    expect(weightLossDailyKcal(27)).toBe(Math.round(restingEnergyKcal(27) / 10) * 10);
+  });
+
+  it("plans weight gain at about 1% a week", () => {
+    const plan = weightChangePlan(20, 22, "gain")!;
+    expect(plan.direction).toBe("gain");
+    expect(plan.weeks).toBe(10);
+    expect(plan.checkIns[0]!.targetKg).toBeCloseTo(20 * 1.01 * 1.01, 5);
+    expect(plan.checkIns.at(-1)!.targetKg).toBe(22);
+  });
+
+  it("rejects goals in the wrong direction and caps extreme goals at 30%", () => {
+    expect(weightChangePlan(20, 22, "lose")).toBeNull();
+    expect(weightChangePlan(20, 18, "gain")).toBeNull();
+    expect(weightChangePlan(20, 5, "lose")!.goalKg).toBeCloseTo(14, 5);
+    expect(weightChangePlan(20, 60, "gain")!.goalKg).toBeCloseTo(26, 5);
+  });
+
+  it("estimates a healthy weight from the body condition score", () => {
+    expect(estimatedIdealWeightKg(33, 6)).toBeCloseTo(30, 5);
+    expect(estimatedIdealWeightKg(18, 3)).toBeCloseTo(20, 5);
+    expect(estimatedIdealWeightKg(20, 5)).toBeNull();
+    expect(estimatedIdealWeightKg(20, null)).toBeNull();
   });
 });

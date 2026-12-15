@@ -201,3 +201,277 @@ export const DOG_TOXIC_FOODS: readonly string[] = [
 export function kgToLb(kg: number): number {
   return kg * 2.20462;
 }
+
+// ---------------------------------------------------------------------------
+// Food type: how the daily calories turn into a scoopable amount.
+// ---------------------------------------------------------------------------
+
+export type DogFoodType =
+  | "dry"
+  | "canned"
+  | "mix"
+  | "fresh"
+  | "raw"
+  | "home_cooked";
+
+export type DogFoodTypeInfo = {
+  label: string;
+  hint: string;
+  /** What the owner reads off the label, e.g. "kcal/cup". */
+  labelUnit: string;
+  /** Unit the portion is shown in. */
+  unit: "cup" | "can" | "oz";
+  /** Typical calories per unit when the owner hasn't entered the label value. */
+  typicalKcalPerUnit: number;
+  minKcalPerUnit: number;
+  maxKcalPerUnit: number;
+};
+
+export const DOG_FOOD_TYPES: Record<DogFoodType, DogFoodTypeInfo> = {
+  dry: {
+    label: "Dry kibble",
+    hint: "Measured in cups",
+    labelUnit: "kcal/cup",
+    unit: "cup",
+    typicalKcalPerUnit: 375,
+    minKcalPerUnit: 200,
+    maxKcalPerUnit: 700,
+  },
+  canned: {
+    label: "Canned / wet",
+    hint: "13 oz cans",
+    labelUnit: "kcal/can",
+    unit: "can",
+    typicalKcalPerUnit: 425,
+    minKcalPerUnit: 100,
+    maxKcalPerUnit: 900,
+  },
+  mix: {
+    label: "Kibble + canned",
+    hint: "Half and half",
+    labelUnit: "kcal/cup",
+    unit: "cup",
+    typicalKcalPerUnit: 375,
+    minKcalPerUnit: 200,
+    maxKcalPerUnit: 700,
+  },
+  fresh: {
+    label: "Fresh / gently cooked",
+    hint: "Store-bought, by weight",
+    labelUnit: "kcal/oz",
+    unit: "oz",
+    typicalKcalPerUnit: 40,
+    minKcalPerUnit: 15,
+    maxKcalPerUnit: 120,
+  },
+  raw: {
+    label: "Raw",
+    hint: "Commercial raw, by weight",
+    labelUnit: "kcal/oz",
+    unit: "oz",
+    typicalKcalPerUnit: 50,
+    minKcalPerUnit: 15,
+    maxKcalPerUnit: 120,
+  },
+  home_cooked: {
+    label: "Home-cooked",
+    hint: "Food therapy recipe",
+    labelUnit: "",
+    unit: "oz",
+    // Mixed home-cooked bowl (see FOOD_THERAPY_SPLIT): about 35 kcal/oz.
+    typicalKcalPerUnit: 35,
+    minKcalPerUnit: 15,
+    maxKcalPerUnit: 120,
+  },
+};
+
+/** Typical calories in one 13 oz can, used for the canned half of a mix. */
+export const TYPICAL_CAN_KCAL = DOG_FOOD_TYPES.canned.typicalKcalPerUnit;
+
+/** Rounds to the nearest quarter for cups/cans, or whole ounces. */
+export function roundPortion(value: number, unit: DogFoodTypeInfo["unit"]): number {
+  if (unit === "oz") return Math.max(0, Math.round(value));
+  return Math.round(value * 4) / 4;
+}
+
+export function formatPortion(value: number, unit: DogFoodTypeInfo["unit"]): string {
+  const rounded = roundPortion(value, unit);
+  const text =
+    unit === "oz" ? String(rounded) : rounded.toFixed(2).replace(/\.?0+$/, "");
+  const word =
+    unit === "cup" ? "cup" : unit === "can" ? "can" : "oz";
+  return unit === "oz" ? `${text} oz` : `${text} ${word}${rounded === 1 ? "" : "s"}`;
+}
+
+// ---------------------------------------------------------------------------
+// Food therapy (Traditional Chinese Veterinary Medicine food energetics).
+// Holistic sources group foods as warming, neutral or cooling; lists vary
+// between sources, so only foods most sources agree on are used here, and
+// the owner is told to confirm the pattern with their veterinarian.
+// ---------------------------------------------------------------------------
+
+export type FoodEnergetic = "warming" | "neutral" | "cooling";
+
+export type FoodTherapyInfo = {
+  label: string;
+  /** Plain-language signs that point to this kind of bowl. */
+  forDogsThat: string;
+  proteins: string[];
+  vegetables: string[];
+  grains: string[];
+};
+
+export const FOOD_THERAPY: Record<FoodEnergetic, FoodTherapyInfo> = {
+  warming: {
+    label: "Warming",
+    forDogsThat:
+      "seek warm spots, have cool ears or paws, tire easily, or are older and stiff in cold weather",
+    proteins: ["Chicken", "Lamb", "Venison"],
+    vegetables: ["Pumpkin or winter squash", "Carrots", "Green beans"],
+    grains: ["Oats", "Sweet potato"],
+  },
+  neutral: {
+    label: "Balanced (neutral)",
+    forDogsThat: "show no clear warm or cool signs, or you aren't sure",
+    proteins: ["Beef", "Eggs"],
+    vegetables: ["Carrots", "Green beans", "Zucchini"],
+    grains: ["White rice", "Potato"],
+  },
+  cooling: {
+    label: "Cooling",
+    forDogsThat:
+      "seek cool floors, pant a lot, have red or itchy skin, or feel hot to the touch",
+    proteins: ["Rabbit", "Duck", "Whitefish (wild-caught)"],
+    vegetables: ["Celery", "Spinach", "Broccoli", "Cucumber"],
+    grains: ["Barley", "Millet"],
+  },
+};
+
+/**
+ * Share of the cooked bowl by weight, and the rough energy density of each
+ * part (kcal per gram, cooked). A common holistic home-cooked split.
+ */
+export const FOOD_THERAPY_SPLIT = {
+  protein: { share: 0.5, kcalPerGram: 1.7 },
+  vegetables: { share: 0.25, kcalPerGram: 0.3 },
+  grains: { share: 0.25, kcalPerGram: 1.2 },
+} as const;
+
+const GRAMS_PER_OZ = 28.35;
+
+export type FoodTherapyPortions = {
+  totalGrams: number;
+  proteinGrams: number;
+  vegetableGrams: number;
+  grainGrams: number;
+};
+
+/** Grams of each part of a home-cooked bowl for the given daily calories. */
+export function foodTherapyPortions(dailyKcal: number): FoodTherapyPortions {
+  const s = FOOD_THERAPY_SPLIT;
+  const kcalPerGram =
+    s.protein.share * s.protein.kcalPerGram +
+    s.vegetables.share * s.vegetables.kcalPerGram +
+    s.grains.share * s.grains.kcalPerGram;
+  const totalGrams = dailyKcal / kcalPerGram;
+  return {
+    totalGrams: Math.round(totalGrams),
+    proteinGrams: Math.round(totalGrams * s.protein.share),
+    vegetableGrams: Math.round(totalGrams * s.vegetables.share),
+    grainGrams: Math.round(totalGrams * s.grains.share),
+  };
+}
+
+export function gramsToOz(grams: number): number {
+  return grams / GRAMS_PER_OZ;
+}
+
+/** True when an allergy on file names this food (e.g. "Chicken" vs "chicken protein"). */
+export function foodMatchesAllergy(food: string, allergens: string[]): boolean {
+  const word = food.toLowerCase().split(/[\s(]/)[0] ?? "";
+  if (!word) return false;
+  return allergens.some((a) => a.toLowerCase().includes(word));
+}
+
+// ---------------------------------------------------------------------------
+// Weight plans for adult dogs: lose or gain.
+// AAHA 2021: for loss, feed about 1.0 x RER at the goal weight and aim for
+// about 1-2% of body weight a week; for gain, feed maintenance calories for
+// the goal weight. Recheck every 2-4 weeks either way.
+// ---------------------------------------------------------------------------
+
+export type WeightDirection = "lose" | "gain";
+
+export type WeightCheckIn = {
+  week: number;
+  targetKg: number;
+};
+
+export type WeightChangePlan = {
+  direction: WeightDirection;
+  startKg: number;
+  goalKg: number;
+  /** Planned change per week, fraction of current weight. */
+  weeklyRate: number;
+  weeks: number;
+  checkIns: WeightCheckIn[];
+};
+
+export const WEIGHT_CHANGE_WEEKLY_RATE = 0.01;
+
+/**
+ * Week-by-week targets from today's weight to the goal, at about 1% a week.
+ * Goals are capped at 30% below or 30% above today's weight.
+ */
+export function weightChangePlan(
+  startKg: number,
+  goalKg: number,
+  direction: WeightDirection,
+): WeightChangePlan | null {
+  if (
+    !Number.isFinite(startKg) ||
+    !Number.isFinite(goalKg) ||
+    startKg <= 0 ||
+    goalKg <= 0
+  ) {
+    return null;
+  }
+  if (direction === "lose" && goalKg >= startKg) return null;
+  if (direction === "gain" && goalKg <= startKg) return null;
+  const goal =
+    direction === "lose"
+      ? Math.max(goalKg, startKg * 0.7)
+      : Math.min(goalKg, startKg * 1.3);
+  const rate = WEIGHT_CHANGE_WEEKLY_RATE;
+  const step = direction === "lose" ? 1 - rate : 1 + rate;
+  const weeks = Math.max(2, Math.ceil(Math.log(goal / startKg) / Math.log(step)));
+  const checkIns: WeightCheckIn[] = [];
+  for (let week = 2; week < weeks; week += 2) {
+    const planned = startKg * Math.pow(step, week);
+    checkIns.push({
+      week,
+      targetKg: direction === "lose" ? Math.max(goal, planned) : Math.min(goal, planned),
+    });
+  }
+  checkIns.push({ week: weeks, targetKg: goal });
+  return { direction, startKg, goalKg: goal, weeklyRate: rate, weeks, checkIns };
+}
+
+/** Daily calories for a weight-loss plan: 1.0 x RER at the goal weight. */
+export function weightLossDailyKcal(goalKg: number): number {
+  return round10(restingEnergyKcal(goalKg));
+}
+
+/**
+ * Estimated healthy weight from body condition: each point above 5/9 is
+ * about 10% over, each point below 4/9 about 10% under.
+ */
+export function estimatedIdealWeightKg(
+  weightKg: number,
+  bcs9: number | null,
+): number | null {
+  if (bcs9 === null) return null;
+  if (bcs9 >= 6) return weightKg / (1 + 0.1 * (bcs9 - 5));
+  if (bcs9 <= 3) return weightKg / (1 - 0.1 * (4 - bcs9));
+  return null;
+}

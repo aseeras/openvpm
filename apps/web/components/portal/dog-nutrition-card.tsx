@@ -1,12 +1,34 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertTriangle, Droplets, Scale, Utensils } from "lucide-react";
 import {
+  AlertTriangle,
+  Droplets,
+  Leaf,
+  Scale,
+  TrendingDown,
+  TrendingUp,
+  Utensils,
+} from "lucide-react";
+import {
+  DOG_FOOD_TYPES,
   DOG_TOXIC_FOODS,
+  FOOD_THERAPY,
+  TYPICAL_CAN_KCAL,
   dogNutritionPlan,
+  estimatedIdealWeightKg,
+  foodMatchesAllergy,
+  foodTherapyPortions,
+  formatPortion,
+  gramsToOz,
   kgToLb,
+  weightChangePlan,
+  weightLossDailyKcal,
   type DogActivity,
+  type DogFoodType,
+  type DogFoodTypeInfo,
+  type FoodEnergetic,
+  type WeightDirection,
 } from "@/lib/portal/dog-nutrition";
 
 type Props = {
@@ -26,23 +48,104 @@ type Props = {
   formatDate: (d: string | Date) => string;
 };
 
+/** "auto" follows the body condition score until the owner picks. */
+type WeightChoice = "auto" | "none" | WeightDirection;
+
+type Saved = {
+  activity: DogActivity;
+  foodType: DogFoodType;
+  labelKcal: string;
+  energetic: FoodEnergetic;
+  weightPlan: WeightChoice;
+  goalLb: string;
+};
+
+const DEFAULTS: Saved = {
+  activity: "normal",
+  foodType: "dry",
+  labelKcal: "",
+  energetic: "neutral",
+  weightPlan: "auto",
+  goalLb: "",
+};
+
 const ACTIVITY_OPTIONS: { value: DogActivity; label: string; hint: string }[] = [
   { value: "low", label: "Calm", hint: "Short walks, sleeps a lot" },
   { value: "normal", label: "Typical", hint: "Daily walks and play" },
   { value: "active", label: "Very active", hint: "Runs, hikes, sports" },
 ];
 
+const FOOD_TYPE_ORDER: DogFoodType[] = [
+  "dry",
+  "canned",
+  "mix",
+  "fresh",
+  "raw",
+  "home_cooked",
+];
+
+const ENERGETIC_ORDER: FoodEnergetic[] = ["warming", "neutral", "cooling"];
+
+const WEIGHT_OPTIONS: { value: "none" | WeightDirection; label: string }[] = [
+  { value: "none", label: "Keep weight" },
+  { value: "lose", label: "Lose weight" },
+  { value: "gain", label: "Gain weight" },
+];
+
 const SIX_MONTHS_MS = 183 * 24 * 60 * 60 * 1000;
+const LB_PER_KG = 2.20462;
 
 function storageKey(petId: string) {
   return `portal-nutrition:${petId}`;
 }
 
-function cups(kcal: number, kcalPerCup: number): string {
-  const value = kcal / kcalPerCup;
-  // Nearest quarter cup.
-  const quarters = Math.round(value * 4) / 4;
-  return quarters.toFixed(2).replace(/\.?0+$/, "");
+function choiceClass(selected: boolean) {
+  return `rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+    selected
+      ? "border-primary bg-primary/5 text-primary"
+      : "border-gray-200 text-gray-700 hover:border-gray-300"
+  }`;
+}
+
+function portionText(
+  kcalLow: number,
+  kcalHigh: number,
+  unitKcal: number,
+  unit: DogFoodTypeInfo["unit"],
+) {
+  const low = formatPortion(kcalLow / unitKcal, unit);
+  const high = formatPortion(kcalHigh / unitKcal, unit);
+  if (low === high) return `about ${low}`;
+  return `${low.replace(/ \S+$/, "")} to ${high}`;
+}
+
+function capitalize(text: string) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function readSaved(raw: string | null): Saved {
+  const saved = JSON.parse(raw ?? "null") as Partial<Saved> | null;
+  if (!saved || typeof saved !== "object") return DEFAULTS;
+  return {
+    activity: ["low", "normal", "active"].includes(saved.activity as string)
+      ? (saved.activity as DogActivity)
+      : DEFAULTS.activity,
+    foodType:
+      saved.foodType && saved.foodType in DOG_FOOD_TYPES
+        ? saved.foodType
+        : DEFAULTS.foodType,
+    labelKcal: typeof saved.labelKcal === "string" ? saved.labelKcal : "",
+    energetic:
+      saved.energetic && saved.energetic in FOOD_THERAPY
+        ? saved.energetic
+        : DEFAULTS.energetic,
+    weightPlan: ["auto", "none", "lose", "gain"].includes(
+      saved.weightPlan as string,
+    )
+      ? (saved.weightPlan as WeightChoice)
+      : DEFAULTS.weightPlan,
+    goalLb: typeof saved.goalLb === "string" ? saved.goalLb : "",
+  };
 }
 
 export function DogNutritionCard({
@@ -57,57 +160,122 @@ export function DogNutritionCard({
   practicePhone,
   formatDate,
 }: Props) {
-  const [activity, setActivity] = useState<DogActivity>("normal");
-  const [kcalPerCup, setKcalPerCup] = useState("");
+  const [state, setState] = useState<Saved>(DEFAULTS);
 
   // Remember the owner's answers on this device.
   useEffect(() => {
     try {
-      const saved = JSON.parse(
-        window.localStorage.getItem(storageKey(petId)) ?? "null",
-      ) as { activity?: DogActivity; kcalPerCup?: string } | null;
-      if (saved?.activity && ["low", "normal", "active"].includes(saved.activity)) {
-        setActivity(saved.activity);
-      }
-      if (typeof saved?.kcalPerCup === "string") setKcalPerCup(saved.kcalPerCup);
+      setState(readSaved(window.localStorage.getItem(storageKey(petId))));
     } catch {
       // Private browsing or bad data: start fresh.
     }
   }, [petId]);
 
-  function save(next: { activity: DogActivity; kcalPerCup: string }) {
-    try {
-      window.localStorage.setItem(storageKey(petId), JSON.stringify(next));
-    } catch {
-      // Not saved; the guide still works.
-    }
+  function update(patch: Partial<Saved>) {
+    setState((current) => {
+      const next = { ...current, ...patch };
+      try {
+        window.localStorage.setItem(storageKey(petId), JSON.stringify(next));
+      } catch {
+        // Not saved; the guide still works.
+      }
+      return next;
+    });
   }
 
   const weightKg = latestWeight ? parseFloat(latestWeight.weightKg) : NaN;
+  const base = { dob, sex, activity: state.activity };
+  // With the body condition score: life stage, score and suggested goal.
   const plan = latestWeight
-    ? dogNutritionPlan({
-        weightKg,
-        dob,
-        sex,
-        bodyCondition,
-        activity,
-      })
+    ? dogNutritionPlan({ ...base, weightKg, bodyCondition })
     : null;
+  // Plain maintenance at today's weight, for "Keep weight".
+  const keepPlan = latestWeight
+    ? dogNutritionPlan({ ...base, weightKg, bodyCondition: null })
+    : null;
+  const growing =
+    plan?.lifeStage === "young_puppy" || plan?.lifeStage === "puppy";
   const weightIsOld =
     latestWeight &&
     Date.now() - new Date(latestWeight.recordedAt).getTime() > SIX_MONTHS_MS;
-  const perCup = parseFloat(kcalPerCup);
-  const hasPerCup = Number.isFinite(perCup) && perCup >= 100 && perCup <= 1000;
   const callLine = practicePhone
     ? `call ${practiceName} at ${practicePhone}`
     : `contact ${practiceName}`;
+  const allergens = allergies.map((a) => a.allergen);
+
+  // ---- Weight plan (adults only) ------------------------------------------
+  const suggested: WeightDirection | null =
+    plan && plan.goal !== "maintain" ? plan.goal : null;
+  const direction: WeightDirection | null =
+    !plan || growing
+      ? null
+      : state.weightPlan === "auto"
+        ? suggested
+        : state.weightPlan === "none"
+          ? null
+          : state.weightPlan;
+  const bcsGoalKg = plan
+    ? estimatedIdealWeightKg(weightKg, plan.bodyConditionOf9)
+    : null;
+  const defaultGoalKg =
+    direction && bcsGoalKg !== null && suggested === direction
+      ? bcsGoalKg
+      : direction === "gain"
+        ? weightKg * 1.1
+        : weightKg * 0.9;
+  const typedGoalLb = parseFloat(state.goalLb);
+  const goalKg =
+    Number.isFinite(typedGoalLb) && typedGoalLb > 0
+      ? typedGoalLb / LB_PER_KG
+      : defaultGoalKg;
+  const changePlan = direction
+    ? weightChangePlan(weightKg, goalKg, direction)
+    : null;
+  const gainPlan =
+    changePlan?.direction === "gain"
+      ? dogNutritionPlan({ ...base, weightKg: changePlan.goalKg, bodyCondition: null })
+      : null;
+
+  // ---- Daily calories -----------------------------------------------------
+  let dailyLow = keepPlan?.dailyKcalLow ?? 0;
+  let dailyHigh = keepPlan?.dailyKcalHigh ?? 0;
+  if (changePlan?.direction === "lose") {
+    dailyLow = dailyHigh = weightLossDailyKcal(changePlan.goalKg);
+  } else if (gainPlan) {
+    dailyLow = gainPlan.dailyKcalLow;
+    dailyHigh = gainPlan.dailyKcalHigh;
+  }
+  const treatMax = Math.round((dailyHigh * 0.1) / 10) * 10;
+
+  // ---- Food type and portion ----------------------------------------------
+  const food = DOG_FOOD_TYPES[state.foodType];
+  const labelValue = parseFloat(state.labelKcal);
+  const hasLabel =
+    Number.isFinite(labelValue) &&
+    labelValue >= food.minKcalPerUnit &&
+    labelValue <= food.maxKcalPerUnit;
+  const perUnit = hasLabel ? labelValue : food.typicalKcalPerUnit;
+  const portionLine =
+    state.foodType === "mix"
+      ? `${capitalize(portionText(dailyLow / 2, dailyHigh / 2, perUnit, "cup"))} of kibble + ${portionText(
+          dailyLow / 2,
+          dailyHigh / 2,
+          TYPICAL_CAN_KCAL,
+          "can",
+        )} of canned a day`
+      : `${capitalize(portionText(dailyLow, dailyHigh, perUnit, food.unit))} a day`;
+
+  // ---- Food therapy --------------------------------------------------------
+  const therapy = FOOD_THERAPY[state.energetic];
+  const bowl = plan ? foodTherapyPortions((dailyLow + dailyHigh) / 2) : null;
+  const perMeal = plan?.mealsPerDay === "2 meals" ? "half" : "a third";
 
   return (
     <div className="space-y-5">
       <p className="text-sm text-gray-600">
         A starting point for how much to feed {petName}, figured from{" "}
-        {petName}&apos;s weight, age and activity. If your veterinarian gave you
-        a specific diet or feeding plan, follow that instead.
+        {petName}&apos;s weight, age, activity and food. If your veterinarian
+        gave you a specific diet or feeding plan, follow that instead.
       </p>
 
       {/* Activity */}
@@ -120,19 +288,37 @@ export function DogNutritionCard({
             <button
               key={option.value}
               type="button"
-              aria-pressed={activity === option.value}
-              onClick={() => {
-                setActivity(option.value);
-                save({ activity: option.value, kcalPerCup });
-              }}
-              className={`rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
-                activity === option.value
-                  ? "border-primary bg-primary/5 text-primary"
-                  : "border-gray-200 text-gray-700 hover:border-gray-300"
-              }`}
+              aria-pressed={state.activity === option.value}
+              onClick={() => update({ activity: option.value })}
+              className={choiceClass(state.activity === option.value)}
             >
               <span className="block font-medium">{option.label}</span>
               <span className="block text-xs text-gray-500">{option.hint}</span>
+            </button>
+          ))}
+        </div>
+      </fieldset>
+
+      {/* Food type */}
+      <fieldset>
+        <legend className="mb-2 text-sm font-medium text-gray-900">
+          What does {petName} eat?
+        </legend>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {FOOD_TYPE_ORDER.map((type) => (
+            <button
+              key={type}
+              type="button"
+              aria-pressed={state.foodType === type}
+              onClick={() => update({ foodType: type, labelKcal: "" })}
+              className={choiceClass(state.foodType === type)}
+            >
+              <span className="block font-medium">
+                {DOG_FOOD_TYPES[type].label}
+              </span>
+              <span className="block text-xs text-gray-500">
+                {DOG_FOOD_TYPES[type].hint}
+              </span>
             </button>
           ))}
         </div>
@@ -144,64 +330,72 @@ export function DogNutritionCard({
             We need a weight to figure out portions
           </p>
           <p className="mt-1">
-            Once {petName} is weighed at a visit, the daily calories and cups
-            show up here. Until then, use the feeding chart on the food bag
-            and {callLine} with any questions.
+            Once {petName} is weighed at a visit, the daily calories and
+            portions show up here. Until then, use the feeding chart on the
+            food package and {callLine} with any questions.
           </p>
         </div>
       ) : (
         <>
           {/* Daily amount */}
           <section className="rounded-lg border border-primary/20 bg-primary/5 p-4">
-            <h3 className="flex items-center gap-2 font-semibold text-gray-900">
+            <h3 className="flex flex-wrap items-center gap-2 font-semibold text-gray-900">
               <Utensils className="h-4 w-4 text-primary" aria-hidden="true" />
               Daily food
+              {changePlan && (
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                  {changePlan.direction === "lose"
+                    ? "Weight-loss plan"
+                    : "Weight-gain plan"}
+                </span>
+              )}
             </h3>
             <p className="mt-2 text-2xl font-bold text-gray-900">
-              {plan.dailyKcalLow === plan.dailyKcalHigh
-                ? `About ${plan.dailyKcalLow}`
-                : `${plan.dailyKcalLow}–${plan.dailyKcalHigh}`}{" "}
+              {dailyLow === dailyHigh
+                ? `About ${dailyLow}`
+                : `${dailyLow}–${dailyHigh}`}{" "}
               <span className="text-base font-medium text-gray-600">
                 calories a day
               </span>
             </p>
-            {hasPerCup && (
-              <p className="mt-1 text-lg font-semibold text-primary">
-                {plan.dailyKcalLow === plan.dailyKcalHigh
-                  ? `About ${cups(plan.dailyKcalLow, perCup)}`
-                  : `${cups(plan.dailyKcalLow, perCup)} to ${cups(plan.dailyKcalHigh, perCup)}`}{" "}
-                cups a day
-              </p>
-            )}
+            <p className="mt-1 text-lg font-semibold text-primary">
+              {state.foodType === "home_cooked" && bowl
+                ? `About ${Math.round(gramsToOz(bowl.totalGrams))} oz of cooked food a day (see the food therapy bowl below)`
+                : portionLine}
+            </p>
             <p className="mt-1 text-sm text-gray-600">
               Split into {plan.mealsPerDay}. Treats and chews: under{" "}
-              {plan.treatKcalMax} calories a day (about 10%).
+              {treatMax} calories a day (about 10%).
             </p>
 
-            <label className="mt-4 block text-sm">
-              <span className="font-medium text-gray-900">
-                Calories per cup of {petName}&apos;s food
-              </span>
-              <span className="block text-xs text-gray-500">
-                Printed on the bag as &quot;kcal/cup&quot;. Enter it to see cups.
-              </span>
-              <input
-                type="number"
-                inputMode="numeric"
-                min={100}
-                max={1000}
-                placeholder="e.g. 380"
-                value={kcalPerCup}
-                onChange={(e) => {
-                  setKcalPerCup(e.target.value);
-                  save({ activity, kcalPerCup: e.target.value });
-                }}
-                className="mt-1 w-32 rounded-lg border border-gray-300 px-3 py-2 text-base focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-              />
-            </label>
+            {state.foodType !== "home_cooked" && (
+              <label className="mt-4 block text-sm">
+                <span className="font-medium text-gray-900">
+                  Calories on the{" "}
+                  {state.foodType === "mix" ? "kibble" : "food"} label
+                </span>
+                <span className="block text-xs text-gray-500">
+                  {hasLabel
+                    ? `Using your ${perUnit} ${food.labelUnit}.`
+                    : `Look for "${food.labelUnit}" on the package. Until you enter it, we use a typical ${food.typicalKcalPerUnit} ${food.labelUnit}.`}
+                  {state.foodType === "mix" &&
+                    ` The canned half uses a typical ${TYPICAL_CAN_KCAL} kcal per 13 oz can.`}
+                </span>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={food.minKcalPerUnit}
+                  max={food.maxKcalPerUnit}
+                  placeholder={`e.g. ${food.typicalKcalPerUnit}`}
+                  value={state.labelKcal}
+                  onChange={(e) => update({ labelKcal: e.target.value })}
+                  className="mt-1 w-32 rounded-lg border border-gray-300 px-3 py-2 text-base focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                />
+              </label>
+            )}
           </section>
 
-          {/* Weight goal */}
+          {/* Weight */}
           <section className="rounded-lg border border-gray-200 p-4 text-sm">
             <h3 className="flex items-center gap-2 font-semibold text-gray-900">
               <Scale className="h-4 w-4 text-primary" aria-hidden="true" />
@@ -215,36 +409,56 @@ export function DogNutritionCard({
                 : ""}
               .
             </p>
-            {plan.goal === "lose" && (
-              <p className="mt-2 rounded-lg bg-amber-50 p-3 text-amber-900">
-                {petName} is carrying some extra weight. These calories aim for
-                a slow, safe loss toward about{" "}
-                {kgToLb(plan.targetWeightKg).toFixed(0)} lb. Weigh every 2–4
-                weeks and aim for about 1–2% of body weight a week. Please{" "}
-                {callLine} before starting a weight-loss plan.
+            {suggested === "lose" && (
+              <p className="mt-2 text-amber-900">
+                The body condition score shows {petName} is carrying some
+                extra weight.
               </p>
             )}
-            {plan.goal === "gain" && (
-              <p className="mt-2 rounded-lg bg-amber-50 p-3 text-amber-900">
-                {petName} is on the thin side. These calories are for a healthy
-                weight of about {kgToLb(plan.targetWeightKg).toFixed(0)} lb.
-                Please {callLine} so we can check why before adding food.
+            {suggested === "gain" && (
+              <p className="mt-2 text-amber-900">
+                The body condition score shows {petName} is on the thin side.
               </p>
             )}
-            {plan.goal === "maintain" && (
+            {growing ? (
+              <p className="mt-2 text-gray-700">
+                Puppies need a food labeled for growth (or &quot;all life
+                stages&quot;). Large-breed puppies should eat a large-breed
+                puppy food. Portions change fast as {petName} grows, so
+                recheck after each weigh-in. Puppies don&apos;t diet: talk to
+                your veterinarian about any weight worry.
+              </p>
+            ) : (
+              <fieldset className="mt-3">
+                <legend className="mb-2 font-medium text-gray-900">
+                  Weight plan
+                </legend>
+                <div className="grid grid-cols-3 gap-2">
+                  {WEIGHT_OPTIONS.map((option) => {
+                    const selected = (direction ?? "none") === option.value;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() =>
+                          update({ weightPlan: option.value, goalLb: "" })
+                        }
+                        className={choiceClass(selected)}
+                      >
+                        <span className="block font-medium">{option.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            )}
+            {!growing && !direction && (
               <p className="mt-2 text-gray-700">
                 You should be able to feel {petName}&apos;s ribs easily under a
                 thin layer of fat and see a waist from above. If {petName} gains
                 or loses weight, adjust by about 10% and check again in a few
                 weeks.
-              </p>
-            )}
-            {(plan.lifeStage === "young_puppy" || plan.lifeStage === "puppy") && (
-              <p className="mt-2 text-gray-700">
-                Puppies need a food labeled for growth (or &quot;all life
-                stages&quot;). Large-breed puppies should eat a large-breed
-                puppy food. Portions change fast as {petName} grows, so
-                recheck after each weigh-in.
               </p>
             )}
             {plan.lifeStage === "senior" && (
@@ -262,6 +476,238 @@ export function DogNutritionCard({
             )}
           </section>
 
+          {/* Weight plan details */}
+          {direction && (
+            <section className="rounded-lg border border-amber-200 bg-amber-50/60 p-4 text-sm">
+              <h3 className="flex items-center gap-2 font-semibold text-gray-900">
+                {direction === "lose" ? (
+                  <TrendingDown className="h-4 w-4 text-amber-700" aria-hidden="true" />
+                ) : (
+                  <TrendingUp className="h-4 w-4 text-amber-700" aria-hidden="true" />
+                )}
+                {direction === "lose" ? "Weight-loss plan" : "Weight-gain plan"}
+              </h3>
+              <label className="mt-3 block">
+                <span className="font-medium text-gray-900">Goal weight (lb)</span>
+                <span className="block text-xs text-gray-500">
+                  {bcsGoalKg !== null && suggested === direction
+                    ? `Estimated healthy weight from the body condition score: about ${kgToLb(bcsGoalKg).toFixed(0)} lb.`
+                    : `Ask us for a healthy goal weight. We start with 10% ${direction === "lose" ? "below" : "above"} today's weight.`}
+                </span>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min={1}
+                  placeholder={kgToLb(defaultGoalKg).toFixed(0)}
+                  value={state.goalLb}
+                  onChange={(e) => update({ goalLb: e.target.value })}
+                  className="mt-1 w-32 rounded-lg border border-gray-300 px-3 py-2 text-base focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                />
+              </label>
+
+              {!changePlan ? (
+                <p className="mt-3 text-gray-700">
+                  Enter a goal weight {direction === "lose" ? "below" : "above"}{" "}
+                  {petName}&apos;s current {kgToLb(weightKg).toFixed(0)} lb to
+                  see the plan.
+                </p>
+              ) : (
+                <>
+                  <p className="mt-3 text-gray-800">
+                    Feed{" "}
+                    <strong>
+                      {dailyLow === dailyHigh
+                        ? `about ${dailyLow}`
+                        : `${dailyLow}–${dailyHigh}`}{" "}
+                      calories a day
+                    </strong>{" "}
+                    (already used above) and aim to {direction} about 1% of
+                    body weight a week. Reaching{" "}
+                    {kgToLb(changePlan.goalKg).toFixed(0)} lb takes about{" "}
+                    {changePlan.weeks} weeks.
+                  </p>
+                  <div className="mt-3 overflow-x-auto">
+                    <table className="w-full text-left">
+                      <thead>
+                        <tr className="border-b border-amber-200 text-gray-500">
+                          <th className="pb-1 font-medium">Weigh-in</th>
+                          <th className="pb-1 font-medium">Target</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-amber-100">
+                        {changePlan.checkIns.map((c) => (
+                          <tr key={c.week}>
+                            <td className="py-1 text-gray-700">Week {c.week}</td>
+                            <td className="py-1 font-medium text-gray-900">
+                              {kgToLb(c.targetKg).toFixed(1)} lb
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {direction === "lose" ? (
+                    <ul className="mt-3 list-disc space-y-1 pl-5 text-gray-700">
+                      <li>
+                        Measure every meal with a kitchen scale or a level
+                        measuring cup.
+                      </li>
+                      <li>
+                        Count treats in the {treatMax}-calorie budget. Plain
+                        green beans, carrot or cucumber slices make good
+                        low-calorie treats.
+                      </li>
+                      <li>
+                        Add 10 to 15 minutes of walking a day, building up
+                        slowly.
+                      </li>
+                      <li>
+                        If {petName} isn&apos;t losing after 4 weeks, or loses
+                        faster than 2% a week, {callLine} and we&apos;ll adjust
+                        the plan.
+                      </li>
+                    </ul>
+                  ) : (
+                    <ul className="mt-3 list-disc space-y-1 pl-5 text-gray-700">
+                      <li>
+                        Raise the amount slowly, about 10% more every few days,
+                        to avoid an upset stomach.
+                      </li>
+                      <li>
+                        Add a third meal if {petName} can&apos;t finish bigger
+                        portions.
+                      </li>
+                      <li>
+                        Choose a food with good-quality protein; a spoon of
+                        warm, wet or home-cooked food on top can help a picky
+                        eater.
+                      </li>
+                      <li>
+                        If {petName} isn&apos;t gaining after 4 weeks, or eats
+                        well but keeps losing, {callLine}.
+                      </li>
+                    </ul>
+                  )}
+                  <p className="mt-3 font-medium text-amber-900">
+                    {direction === "lose"
+                      ? `Please ${callLine} before starting, so the plan fits ${petName}'s health.`
+                      : `Weight loss can be a sign of illness, so please ${callLine} before starting a weight-gain plan.`}
+                  </p>
+                </>
+              )}
+            </section>
+          )}
+
+          {/* Food therapy */}
+          <section className="rounded-lg border border-emerald-200 bg-emerald-50/50 p-4 text-sm">
+            <h3 className="flex items-center gap-2 font-semibold text-gray-900">
+              <Leaf className="h-4 w-4 text-emerald-700" aria-hidden="true" />
+              Food therapy
+            </h3>
+            <p className="mt-2 text-gray-700">
+              Holistic (Traditional Chinese Veterinary Medicine) food therapy
+              picks foods by their warming or cooling nature to suit the dog.
+              Pick what sounds most like {petName}; your veterinarian can tell
+              you which fits best.
+            </p>
+            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {ENERGETIC_ORDER.map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={state.energetic === key}
+                  onClick={() => update({ energetic: key })}
+                  className={choiceClass(state.energetic === key)}
+                >
+                  <span className="block font-medium">
+                    {FOOD_THERAPY[key].label}
+                  </span>
+                  <span className="block text-xs text-gray-500">
+                    For dogs that {FOOD_THERAPY[key].forDogsThat}
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            {bowl && (
+              <div className="mt-4">
+                <p className="font-medium text-gray-900">
+                  {state.foodType === "home_cooked"
+                    ? `${petName}'s daily bowl`
+                    : `If you cook for ${petName}, a day's bowl`}{" "}
+                  (about {Math.round(gramsToOz(bowl.totalGrams))} oz, {perMeal}{" "}
+                  per meal)
+                </p>
+                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  {[
+                    {
+                      title: "Protein (half)",
+                      grams: bowl.proteinGrams,
+                      foods: therapy.proteins,
+                      note: "Lean, cooked",
+                    },
+                    {
+                      title: "Vegetables (a quarter)",
+                      grams: bowl.vegetableGrams,
+                      foods: therapy.vegetables,
+                      note: "Cooked or finely chopped",
+                    },
+                    {
+                      title: "Grains or starch (a quarter)",
+                      grams: bowl.grainGrams,
+                      foods: therapy.grains,
+                      note: "Well cooked",
+                    },
+                  ].map((part) => (
+                    <div
+                      key={part.title}
+                      className="rounded-lg border border-emerald-100 bg-white p-3"
+                    >
+                      <p className="font-medium text-gray-900">{part.title}</p>
+                      <p className="text-emerald-800">
+                        {part.grams} g ({Math.round(gramsToOz(part.grams))} oz) a
+                        day
+                      </p>
+                      <ul className="mt-1 space-y-0.5 text-gray-700">
+                        {part.foods.map((f) => {
+                          const allergic = foodMatchesAllergy(f, allergens);
+                          return (
+                            <li key={f} className={allergic ? "text-red-700" : undefined}>
+                              {allergic ? (
+                                <>
+                                  <span className="line-through">{f}</span>{" "}
+                                  (allergy, skip)
+                                </>
+                              ) : (
+                                f
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                      <p className="mt-1 text-xs text-gray-500">{part.note}</p>
+                    </div>
+                  ))}
+                </div>
+                {state.foodType !== "home_cooked" && (
+                  <p className="mt-2 text-gray-700">
+                    Not cooking? Use these foods as a topper: swap up to 10% of{" "}
+                    {petName}&apos;s daily calories (about{" "}
+                    {Math.max(5, Math.round((dailyHigh * 0.1) / 1.7 / 5) * 5)} g
+                    of the cooked protein) and feed a little less of the
+                    regular food.
+                  </p>
+                )}
+                <p className="mt-2 rounded-lg bg-white p-3 text-gray-700">
+                  Home-cooked meals need a vitamin and mineral supplement and a
+                  calcium source to be complete. Before feeding them long-term
+                  {growing ? " (and always for puppies)" : ""}, ask your
+                  veterinarian for a balanced recipe.
+                </p>
+              </div>
+            )}
+          </section>
+
           {/* Water */}
           <section className="rounded-lg border border-gray-200 p-4 text-sm">
             <h3 className="flex items-center gap-2 font-semibold text-gray-900">
@@ -272,8 +718,8 @@ export function DogNutritionCard({
               Fresh water all day. Most dogs drink about{" "}
               {Math.round(plan.waterMlPerDay / 29.57)} oz (
               {(plan.waterMlPerDay / 1000).toFixed(1)} liters) a day, more in hot
-              weather or after exercise. A sudden big change in thirst is
-              worth a call.
+              weather or after exercise. Wet, fresh and home-cooked foods add
+              water too. A sudden big change in thirst is worth a call.
             </p>
           </section>
         </>
@@ -285,9 +731,7 @@ export function DogNutritionCard({
           <p className="font-semibold">
             Check labels for {petName}&apos;s allergies on file
           </p>
-          <p className="mt-1">
-            {allergies.map((a) => a.allergen).join(", ")}
-          </p>
+          <p className="mt-1">{allergens.join(", ")}</p>
         </section>
       )}
 
@@ -298,8 +742,8 @@ export function DogNutritionCard({
           Never feed
         </h3>
         <ul className="mt-2 list-disc space-y-1 pl-5 text-gray-700">
-          {DOG_TOXIC_FOODS.map((food) => (
-            <li key={food}>{food}</li>
+          {DOG_TOXIC_FOODS.map((item) => (
+            <li key={item}>{item}</li>
           ))}
         </ul>
         <p className="mt-2 text-gray-700">
@@ -309,9 +753,10 @@ export function DogNutritionCard({
       </section>
 
       <p className="text-xs text-gray-400">
-        Estimates use the standard resting energy formula and AAHA 2021
-        nutrition guideline factors. Every dog is different; adjust with your
-        veterinarian&apos;s advice.
+        Calories use the standard resting energy formula and AAHA 2021
+        nutrition guideline factors. Food therapy groupings follow common
+        holistic (TCVM) teaching, which varies between sources. Every dog is
+        different; adjust with your veterinarian&apos;s advice.
       </p>
     </div>
   );
