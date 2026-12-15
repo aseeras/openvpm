@@ -31,7 +31,10 @@ import {
   UPLOAD_REQUEST_MAX_BYTES,
   uploadRequestContentLengthTooLarge,
 } from "@/lib/upload-limits";
-import { PORTAL_RECORD_SOURCE_PREFIX } from "@/lib/records/file-kinds";
+import {
+  FOOD_PHOTO_DOCUMENT_TYPE,
+  PORTAL_RECORD_SOURCE_PREFIX,
+} from "@/lib/records/file-kinds";
 import { latestAssignedToForClient } from "@/lib/communications/assignment";
 import { queueInboxAlert } from "@/lib/communications/inbox-alert";
 import {
@@ -200,6 +203,9 @@ export async function POST(req: NextRequest) {
       const file = formData.get("file");
       const patientId = formData.get("patientId");
       const noteValue = formData.get("note");
+      // "food": photos of the pet's food or its label, for the clinic's
+      // nutrition review. Photos only.
+      const isFoodPhoto = formData.get("kind") === "food";
       const note =
         typeof noteValue === "string"
           ? noteValue.replace(/\s+/g, " ").trim().slice(0, MAX_NOTE_LENGTH)
@@ -238,6 +244,9 @@ export async function POST(req: NextRequest) {
           },
           400,
         );
+      }
+      if (isFoodPhoto && !mimeType.startsWith("image/")) {
+        return json({ error: "Send a photo (JPG, PNG, or WebP) of the food." }, 400);
       }
 
       const [pet] = await systemTx
@@ -288,6 +297,7 @@ export async function POST(req: NextRequest) {
           checksumSha256,
           category: "documents",
           source: `${PORTAL_RECORD_SOURCE_PREFIX}${client.id}`,
+          documentType: isFoodPhoto ? FOOD_PHOTO_DOCUMENT_TYPE : null,
           entityType: "patient",
           entityId: pet.id,
           patientId: pet.id,
@@ -328,11 +338,17 @@ export async function POST(req: NextRequest) {
         }
         // Tell the clinic in the inbox. A file already finalized returned
         // early above, so a retried upload does not repeat the message.
-        const subject = `Records sent in the portal for ${pet.name}`;
+        const subject = isFoodPhoto
+          ? `Food photo sent in the portal for ${pet.name}`
+          : `Records sent in the portal for ${pet.name}`;
         const content = [
-          `${client.firstName} ${client.lastName} sent a file for ${pet.name}: ${file.name}`,
+          isFoodPhoto
+            ? `${client.firstName} ${client.lastName} sent a photo of ${pet.name}'s food: ${file.name}`
+            : `${client.firstName} ${client.lastName} sent a file for ${pet.name}: ${file.name}`,
           ...(note ? [`Their note: ${note}`] : []),
-          "It is in the pet's Documents tab, marked as sent by the owner.",
+          isFoodPhoto
+            ? "It is in the pet's Documents tab and on the pet's Nutrition page, where it can be read for food type and calories."
+            : "It is in the pet's Documents tab, marked as sent by the owner.",
         ].join("\n");
         await tx.insert(communications).values({
           practiceId: client.practiceId,

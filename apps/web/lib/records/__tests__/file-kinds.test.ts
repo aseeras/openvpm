@@ -130,4 +130,23 @@ describe("patientFileDescription", () => {
     expect(patientFileIsDownloadOnly({ mimeType: "application/zip" })).toBe(true);
     expect(patientFileIsDownloadOnly({ mimeType: "application/pdf" })).toBe(false);
   });
+
+  it("labels food photos by who took them", () => {
+    expect(
+      patientFileDescription({
+        category: "documents",
+        mimeType: "image/jpeg",
+        source: "portal:abc",
+        documentType: "food_photo",
+      }),
+    ).toBe("Food photo · Sent by owner in the portal");
+    expect(
+      patientFileDescription({
+        category: "documents",
+        mimeType: "image/jpeg",
+        source: "external_record",
+        documentType: "food_photo",
+      }),
+    ).toBe("Food photo · Taken by the clinic");
+  });
 });

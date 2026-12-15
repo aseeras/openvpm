@@ -97,7 +97,8 @@ export function labelKcalForType(reading: FoodLabelReading): number | null {
   }
 }
 
-export const FOOD_LABEL_PHOTO_MAX_BYTES = 4 * 1024 * 1024;
+// Model image limit is about 5 MB of base64; photos are downsized in the browser.
+export const FOOD_LABEL_PHOTO_MAX_BYTES = 3.5 * 1024 * 1024;
 
 const FOOD_TYPES: LabelFoodType[] = [
   "dry",

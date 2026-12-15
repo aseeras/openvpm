@@ -165,10 +165,12 @@ function uploadRequest(
     idempotencyKey?: string | null;
     contentLength?: number;
     source?: string;
+    purpose?: string;
   } = {},
 ) {
   const formData = new FormData();
   if (options.source) formData.append("source", options.source);
+  if (options.purpose) formData.append("purpose", options.purpose);
   formData.append(
     "file",
     options.file ?? new File([PNG_BYTES], "logo.png", { type: "image/png" }),
@@ -311,6 +313,23 @@ describe("managed dashboard upload route", () => {
       ).status,
     ).toBe(404);
     expect(mocks.putAndVerifyManagedUpload).not.toHaveBeenCalled();
+  });
+
+  it("refuses a non-image as a food photo", async () => {
+    mocks.selectResults.push([mocks.activeAccount()]);
+    const pdf = new File([new TextEncoder().encode("%PDF-1.7\n")], "food.pdf", {
+      type: "application/pdf",
+    });
+    const response = await POST(
+      uploadRequest({
+        file: pdf,
+        category: "documents",
+        patientId: mocks.patientId,
+        purpose: "food",
+      }),
+    );
+    expect(response.status).toBe(400);
+    expect(mocks.reserveManagedUpload).not.toHaveBeenCalled();
   });
 
   it("rejects non-images and signature mismatches", async () => {
