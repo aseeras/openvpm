@@ -61,13 +61,14 @@ What the native layer adds (`ios/App/App/StaffBridgeViewController.swift`):
   each visit has the pet's alerts, the reason, the client's address
   (Directions opens Maps) and phone (Call client), and one button for the
   next step: Arrived, Start exam, Finish visit (the same status rules as the
-  schedule). **Ask ZenPaws** takes a spoken or scribbled question for the
-  clinic assistant, shows the answer and reads it aloud; like Siri it is
-  read-only. The watch has no sign-in of its own: the phone hands it the
+  schedule). **Ask ZenPaws** is the clinic assistant from the web app's Ask
+  button, as a conversation: speak or scribble a question, ask follow-ups,
+  hear the answer read aloud, and tap Yes when it offers to save a change
+  (`/api/watch/ask`). The watch has no sign-in of its own: the phone hands it the
   clinic site's sign-in cookies over WatchConnectivity
   (`ios/App/App/WatchSync.swift`), the watch keeps them in its Keychain and
   calls `/api/watch/today`, `/api/watch/visit-status` and
-  `/api/assistant/ask` directly. Signing out on the phone signs the watch
+  `/api/watch/ask` directly. Signing out on the phone signs the watch
   out the next time the phone app opens. A **watch-face complication**
   (`ios/App/Complication`, target `ZenPawsComplication`) shows the visit
   under way or the next one (time, pet, visit type, how many more) and moves
