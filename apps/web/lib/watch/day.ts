@@ -17,6 +17,9 @@ export interface WatchNextStep {
 export interface WatchVisit {
   id: string;
   time: string;
+  /** ISO times, so the watch face can move on to the next visit by itself. */
+  startsAt: string;
+  endsAt: string;
   status: string;
   statusLabel: string;
   visitType: string | null;
@@ -89,6 +92,8 @@ export function watchVisit(visit: MyDayVisit): WatchVisit {
   return {
     id: visit.appointmentId,
     time: visit.time,
+    startsAt: visit.startsAt,
+    endsAt: visit.endsAt,
     status: visit.status,
     statusLabel: STATUS_LABELS[visit.status] ?? visit.status,
     visitType: visit.visitType ?? null,

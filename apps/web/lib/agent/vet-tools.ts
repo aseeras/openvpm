@@ -370,6 +370,8 @@ export async function loadMyDay(ctx: AgentToolContext, input: MyDayInput) {
       return {
         appointmentId: r.id,
         time: `${formatTime(r.startTime, timeZone)}–${formatTime(r.endTime, timeZone)}`,
+        startsAt: r.startTime.toISOString(),
+        endsAt: r.endTime.toISOString(),
         status: r.status,
         visitType: r.typeName,
         veterinarian: r.doctorName,

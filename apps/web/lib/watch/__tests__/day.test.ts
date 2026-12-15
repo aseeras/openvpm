@@ -6,6 +6,8 @@ import { nextWatchStep, watchDay } from "../day";
 const visit: MyDay["visits"][number] = {
   appointmentId: "11111111-1111-4111-8111-111111111111",
   time: "9:00 AM–10:00 AM",
+  startsAt: "2026-12-15T14:00:00.000Z",
+  endsAt: "2026-12-15T15:00:00.000Z",
   status: "confirmed",
   visitType: "Acupuncture",
   veterinarian: "Dr. Vet",
@@ -50,6 +52,8 @@ describe("watch day", () => {
     expect(v).toMatchObject({
       id: visit.appointmentId,
       statusLabel: "Confirmed",
+      startsAt: "2026-12-15T14:00:00.000Z",
+      endsAt: "2026-12-15T15:00:00.000Z",
       reason: "Stiff hind legs, slow on stairs",
       patientName: "Bear",
       patientLine: "Dog · Labrador · 11 y",

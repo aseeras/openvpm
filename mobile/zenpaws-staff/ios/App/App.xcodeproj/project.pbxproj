@@ -7,10 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		07C2F81CA62CB3FF0AEDB877 /* ClinicRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = D17BE2724EC456A5BEA1ED35 /* ClinicRequest.swift */; };
 		0B173A1DD01115C5895B0E6A /* ZenPawsWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F1F5B1807E42E3F374CAE09 /* ZenPawsWatchApp.swift */; };
 		1D5760B547C2B4487CC67C0A /* ZenPawsWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 767B62F6BBE37F71BA6A2376 /* ZenPawsWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		2FAD9763203C412B000D30F8 /* config.xml in Resources */ = {isa = PBXBuildFile; fileRef = 2FAD9762203C412B000D30F8 /* config.xml */; };
 		44F9F5654A587568B8DED2EA /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5667098D7DEA27DDA8AFE42A /* Foundation.framework */; };
+		46E6F4AC098F1A1C17C97738 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5667098D7DEA27DDA8AFE42A /* Foundation.framework */; };
 		478CCD84712A4FDE751D2177 /* WatchSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B3BB79F26A2A521BC9B7474 /* WatchSync.swift */; };
 		47A4234E4CD6C2C5A777F05B /* ClinicAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64E64902DFFD01D1D6E01F54 /* ClinicAPI.swift */; };
 		4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */ = {isa = PBXBuildFile; productRef = 4D22ABE82AF431CB00220026 /* CapApp-SPM */; };
@@ -21,19 +23,26 @@
 		504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC3101FED79650016851F /* LaunchScreen.storyboard */; };
 		50B271D11FEDC1A000F3C39B /* public in Resources */ = {isa = PBXBuildFile; fileRef = 50B271D01FEDC1A000F3C39B /* public */; };
 		87B19982B59A5B8F70C946B8 /* WatchSignIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDC3E79CC08533AEC698E937 /* WatchSignIn.swift */; };
+		8E6883F5E21FE431B2DBE7C2 /* ZenPawsComplication.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 3B7007662C9EB53C36573DE3 /* ZenPawsComplication.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		9418F0A862899AA2282E870A /* NextVisitComplication.swift in Sources */ = {isa = PBXBuildFile; fileRef = A577718F4E2937AE97743A2A /* NextVisitComplication.swift */; };
 		9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9582B6822FE993A50072D4E8 /* SceneDelegate.swift */; };
 		9E69B36363CF49C6097932B9 /* VisitView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 670A4DD324E3DC469A01E9D2 /* VisitView.swift */; };
 		A1C0FFEF2FE993A70072D4E8 /* StaffBridgeViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0FFEE2FE993A70072D4E8 /* StaffBridgeViewController.swift */; };
 		A876331EBB909F3BA1B8C8EA /* TodayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2E996E6A540DD498D5A3905 /* TodayView.swift */; };
 		B5D1A0022FE993A70072D4E8 /* SiriAssistant.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5D1A0012FE993A70072D4E8 /* SiriAssistant.swift */; };
+		B9EE48965269B8ABCD91BC02 /* ClinicRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = D17BE2724EC456A5BEA1ED35 /* ClinicRequest.swift */; };
+		C07F6B09E83DE53B1DE1A324 /* WatchKeychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70FEBC8C722209476E7C8E6D /* WatchKeychain.swift */; };
 		C6E2B0022FE993A70072D4E8 /* MetaGlasses.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6E2B0012FE993A70072D4E8 /* MetaGlasses.swift */; };
 		C6E2B0042FE993A70072D4E8 /* MWDATCore in Frameworks */ = {isa = PBXBuildFile; productRef = C6E2B0032FE993A70072D4E8 /* MWDATCore */; };
 		C6E2B0062FE993A70072D4E8 /* MWDATCamera in Frameworks */ = {isa = PBXBuildFile; productRef = C6E2B0052FE993A70072D4E8 /* MWDATCamera */; };
 		C6E2B0092FE993A70072D4E8 /* GlassesMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6E2B0082FE993A70072D4E8 /* GlassesMode.swift */; };
 		C6E2B00B2FE993A70072D4E8 /* MWDATInputs in Frameworks */ = {isa = PBXBuildFile; productRef = C6E2B00A2FE993A70072D4E8 /* MWDATInputs */; };
 		C6E2B00D2FE993A70072D4E8 /* MWDATDisplay in Frameworks */ = {isa = PBXBuildFile; productRef = C6E2B00C2FE993A70072D4E8 /* MWDATDisplay */; };
+		CD8423DAAE1A263C2DB595EC /* WatchModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AE899BA3C931A6BF5EE9458 /* WatchModels.swift */; };
 		CFD9DABB8BAB709E8FDAC599 /* AskView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15BB675D199CB9265E630419 /* AskView.swift */; };
 		E4D890D5C9DF7277040557D8 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 242324E1727B5AD2DCE64FA9 /* Assets.xcassets */; };
+		E6D5F056CC46C3EA12D14AAA /* WatchKeychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70FEBC8C722209476E7C8E6D /* WatchKeychain.swift */; };
+		F780A90582EE744DD231E15D /* WatchModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AE899BA3C931A6BF5EE9458 /* WatchModels.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -43,6 +52,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = 15C0965ABF84A8142F9366AC;
 			remoteInfo = ZenPawsWatch;
+		};
+		6CA14DDB9A0012E9745E469A /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 504EC2FC1FED79650016851F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = AAB4E283D2DFE55065045CBC;
+			remoteInfo = ZenPawsComplication;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -58,6 +74,17 @@
 			name = "Embed Watch Content";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		F9F9BA7353C87DEE207297D3 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				8E6883F5E21FE431B2DBE7C2 /* ZenPawsComplication.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
@@ -65,6 +92,9 @@
 		15BB675D199CB9265E630419 /* AskView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AskView.swift; sourceTree = "<group>"; };
 		242324E1727B5AD2DCE64FA9 /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		2FAD9762203C412B000D30F8 /* config.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = config.xml; sourceTree = "<group>"; };
+		372B8F91F9A1A5AA2B8F54E5 /* Complication.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = Complication.entitlements; sourceTree = "<group>"; };
+		3B7007662C9EB53C36573DE3 /* ZenPawsComplication.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ZenPawsComplication.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		4C8C39A498FEA15BF7E85F05 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		50379B222058CBB4000EE86E /* capacitor.config.json */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.json; path = capacitor.config.json; sourceTree = "<group>"; };
 		504EC3041FED79650016851F /* App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = App.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		504EC3071FED79650016851F /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
@@ -77,14 +107,19 @@
 		64E64902DFFD01D1D6E01F54 /* ClinicAPI.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ClinicAPI.swift; sourceTree = "<group>"; };
 		670A4DD324E3DC469A01E9D2 /* VisitView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VisitView.swift; sourceTree = "<group>"; };
 		6B3BB79F26A2A521BC9B7474 /* WatchSync.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WatchSync.swift; sourceTree = "<group>"; };
+		6F68D64E24FD2B7985E5331A /* Watch.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = Watch.entitlements; sourceTree = "<group>"; };
+		70FEBC8C722209476E7C8E6D /* WatchKeychain.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WatchKeychain.swift; sourceTree = "<group>"; };
 		767B62F6BBE37F71BA6A2376 /* ZenPawsWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ZenPawsWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		7AE899BA3C931A6BF5EE9458 /* WatchModels.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WatchModels.swift; sourceTree = "<group>"; };
 		9582B6822FE993A50072D4E8 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		958DCC722DB07C7200EA8C5F /* debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = debug.xcconfig; path = ../debug.xcconfig; sourceTree = SOURCE_ROOT; };
 		A1C0FFEE2FE993A70072D4E8 /* StaffBridgeViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StaffBridgeViewController.swift; sourceTree = "<group>"; };
+		A577718F4E2937AE97743A2A /* NextVisitComplication.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NextVisitComplication.swift; sourceTree = "<group>"; };
 		B5D1A0012FE993A70072D4E8 /* SiriAssistant.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SiriAssistant.swift; sourceTree = "<group>"; };
 		C6E2B0012FE993A70072D4E8 /* MetaGlasses.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetaGlasses.swift; sourceTree = "<group>"; };
 		C6E2B0082FE993A70072D4E8 /* GlassesMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassesMode.swift; sourceTree = "<group>"; };
 		CDC3E79CC08533AEC698E937 /* WatchSignIn.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WatchSignIn.swift; sourceTree = "<group>"; };
+		D17BE2724EC456A5BEA1ED35 /* ClinicRequest.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ClinicRequest.swift; sourceTree = "<group>"; };
 		DF3450BEA7D5EAEA15554ADB /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		F2E996E6A540DD498D5A3905 /* TodayView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TodayView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -102,6 +137,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		E7DEC105589D726637D8D370 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				46E6F4AC098F1A1C17C97738 /* Foundation.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		FA80C190C981ABB238A755C9 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -113,6 +156,17 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		10DF5B09CD1A47F9172FA999 /* WatchShared */ = {
+			isa = PBXGroup;
+			children = (
+				7AE899BA3C931A6BF5EE9458 /* WatchModels.swift */,
+				70FEBC8C722209476E7C8E6D /* WatchKeychain.swift */,
+				D17BE2724EC456A5BEA1ED35 /* ClinicRequest.swift */,
+			);
+			name = WatchShared;
+			path = WatchShared;
+			sourceTree = "<group>";
+		};
 		504EC2FB1FED79650016851F = {
 			isa = PBXGroup;
 			children = (
@@ -121,6 +175,8 @@
 				504EC3051FED79650016851F /* Products */,
 				BC2CDC5CBFA5491886C4DFF7 /* Frameworks */,
 				CF55CE03AD0EF42D366CE7C3 /* Watch */,
+				10DF5B09CD1A47F9172FA999 /* WatchShared */,
+				73A12DF9CFC6972773EF45B6 /* Complication */,
 			);
 			sourceTree = "<group>";
 		};
@@ -129,6 +185,7 @@
 			children = (
 				504EC3041FED79650016851F /* App.app */,
 				767B62F6BBE37F71BA6A2376 /* ZenPawsWatch.app */,
+				3B7007662C9EB53C36573DE3 /* ZenPawsComplication.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -152,6 +209,17 @@
 				6B3BB79F26A2A521BC9B7474 /* WatchSync.swift */,
 			);
 			path = App;
+			sourceTree = "<group>";
+		};
+		73A12DF9CFC6972773EF45B6 /* Complication */ = {
+			isa = PBXGroup;
+			children = (
+				A577718F4E2937AE97743A2A /* NextVisitComplication.swift */,
+				4C8C39A498FEA15BF7E85F05 /* Info.plist */,
+				372B8F91F9A1A5AA2B8F54E5 /* Complication.entitlements */,
+			);
+			name = Complication;
+			path = Complication;
 			sourceTree = "<group>";
 		};
 		BC2CDC5CBFA5491886C4DFF7 /* Frameworks */ = {
@@ -181,6 +249,7 @@
 				15BB675D199CB9265E630419 /* AskView.swift */,
 				DF3450BEA7D5EAEA15554ADB /* Info.plist */,
 				242324E1727B5AD2DCE64FA9 /* Assets.xcassets */,
+				6F68D64E24FD2B7985E5331A /* Watch.entitlements */,
 			);
 			name = Watch;
 			path = Watch;
@@ -196,10 +265,12 @@
 				EF267419F19ADD40FC8CA536 /* Sources */,
 				FA80C190C981ABB238A755C9 /* Frameworks */,
 				48C7FFDB461F437A91C5BAA0 /* Resources */,
+				F9F9BA7353C87DEE207297D3 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				57F1954FB8D7672A82C514FB /* PBXTargetDependency */,
 			);
 			name = ZenPawsWatch;
 			productName = ZenPawsWatch;
@@ -231,6 +302,23 @@
 			productName = App;
 			productReference = 504EC3041FED79650016851F /* App.app */;
 			productType = "com.apple.product-type.application";
+		};
+		AAB4E283D2DFE55065045CBC /* ZenPawsComplication */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D09055D2DA6806EE8655590A /* Build configuration list for PBXNativeTarget "ZenPawsComplication" */;
+			buildPhases = (
+				612BF214172F1A4BA592A6CA /* Sources */,
+				E7DEC105589D726637D8D370 /* Frameworks */,
+				5B88792BA581A62D56EE2B84 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ZenPawsComplication;
+			productName = ZenPawsComplication;
+			productReference = 3B7007662C9EB53C36573DE3 /* ZenPawsComplication.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -267,6 +355,7 @@
 			targets = (
 				504EC3031FED79650016851F /* App */,
 				15C0965ABF84A8142F9366AC /* ZenPawsWatch */,
+				AAB4E283D2DFE55065045CBC /* ZenPawsComplication */,
 			);
 		};
 /* End PBXProject section */
@@ -293,6 +382,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		5B88792BA581A62D56EE2B84 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -310,6 +406,17 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		612BF214172F1A4BA592A6CA /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CD8423DAAE1A263C2DB595EC /* WatchModels.swift in Sources */,
+				C07F6B09E83DE53B1DE1A324 /* WatchKeychain.swift in Sources */,
+				07C2F81CA62CB3FF0AEDB877 /* ClinicRequest.swift in Sources */,
+				9418F0A862899AA2282E870A /* NextVisitComplication.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		EF267419F19ADD40FC8CA536 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -320,12 +427,21 @@
 				A876331EBB909F3BA1B8C8EA /* TodayView.swift in Sources */,
 				9E69B36363CF49C6097932B9 /* VisitView.swift in Sources */,
 				CFD9DABB8BAB709E8FDAC599 /* AskView.swift in Sources */,
+				F780A90582EE744DD231E15D /* WatchModels.swift in Sources */,
+				E6D5F056CC46C3EA12D14AAA /* WatchKeychain.swift in Sources */,
+				B9EE48965269B8ABCD91BC02 /* ClinicRequest.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		57F1954FB8D7672A82C514FB /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = ZenPawsComplication;
+			target = AAB4E283D2DFE55065045CBC /* ZenPawsComplication */;
+			targetProxy = 6CA14DDB9A0012E9745E469A /* PBXContainerItemProxy */;
+		};
 		9FDFB94F9A8C533A25B692C4 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			name = ZenPawsWatch;
@@ -509,11 +625,38 @@
 			};
 			name = Release;
 		};
+		7ABBC019102BDF8324B4206C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Complication/Complication.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Complication/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.zenpawsdvm.staff.watchkitapp.complication;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				VALIDATE_PRODUCT = YES;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Release;
+		};
 		A29F7CB8D9E63D62E1020FDB /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Watch/Watch.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
@@ -535,11 +678,37 @@
 			};
 			name = Release;
 		};
+		ADC800D0F24F678B96F86E1E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Complication/Complication.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Complication/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.zenpawsdvm.staff.watchkitapp.complication;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Debug;
+		};
 		EDC5ACB06C01F873F50FF79C /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Watch/Watch.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
@@ -577,6 +746,15 @@
 			buildConfigurations = (
 				504EC3171FED79650016851F /* Debug */,
 				504EC3181FED79650016851F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D09055D2DA6806EE8655590A /* Build configuration list for PBXNativeTarget "ZenPawsComplication" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7ABBC019102BDF8324B4206C /* Release */,
+				ADC800D0F24F678B96F86E1E /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

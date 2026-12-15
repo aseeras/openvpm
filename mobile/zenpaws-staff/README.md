@@ -68,7 +68,13 @@ What the native layer adds (`ios/App/App/StaffBridgeViewController.swift`):
   (`ios/App/App/WatchSync.swift`), the watch keeps them in its Keychain and
   calls `/api/watch/today`, `/api/watch/visit-status` and
   `/api/assistant/ask` directly. Signing out on the phone signs the watch
-  out the next time the phone app opens.
+  out the next time the phone app opens. A **watch-face complication**
+  (`ios/App/Complication`, target `ZenPawsComplication`) shows the visit
+  under way or the next one (time, pet, visit type, how many more) and moves
+  on by itself as visits start and end; it reads the schedule again every
+  30 minutes and whenever the watch app loads it. The watch app and the
+  complication share the sign-in and the last schedule through a Keychain
+  group (`$(AppIdentifierPrefix)com.zenpawsdvm.staff.watch`).
 - **Offline:** `www/offline.html` is shown when the system cannot be reached.
 - **Builds:** `.github/workflows/zenpaws-staff-ios-testflight.yml` archives
   the app on a GitHub macOS runner and uploads it to TestFlight whenever this

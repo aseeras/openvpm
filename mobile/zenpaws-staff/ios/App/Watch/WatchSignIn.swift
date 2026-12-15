@@ -1,5 +1,5 @@
 import Foundation
-import Security
+import WidgetKit
 import WatchConnectivity
 
 /// The staff member's sign-in on the watch: the clinic site's cookies, sent
@@ -18,7 +18,7 @@ final class WatchSignIn: NSObject, ObservableObject {
 
     override init() {
         super.init()
-        cookies = Self.load()
+        cookies = WatchKeychain.cookies()
     }
 
     func start() {
@@ -63,67 +63,15 @@ final class WatchSignIn: NSObject, ObservableObject {
     /// The clinic system turned the sign-in down: forget it and ask again.
     func signInRejected() {
         cookies = []
-        Self.save([])
+        WatchKeychain.saveCookies([])
+        WidgetCenter.shared.reloadAllTimelines()
         askPhone()
     }
 
     fileprivate func adopt(_ payload: [[String: Any]]) {
-        cookies = Self.parse(payload)
-        Self.save(cookies.isEmpty ? [] : payload)
-    }
-
-    // MARK: Keychain
-
-    private static let service = "com.zenpawsdvm.staff.watch.sign-in"
-
-    private static func save(_ payload: [[String: Any]]) {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: "cookies",
-        ]
-        SecItemDelete(query as CFDictionary)
-        guard !payload.isEmpty,
-              let data = try? JSONSerialization.data(withJSONObject: payload) else { return }
-        var add = query
-        add[kSecValueData as String] = data
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(add as CFDictionary, nil)
-    }
-
-    private static func load() -> [HTTPCookie] {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: "cookies",
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data,
-              let payload = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
-        return parse(payload)
-    }
-
-    private static func parse(_ payload: [[String: Any]]) -> [HTTPCookie] {
-        let now = Date()
-        return payload.compactMap { item in
-            guard let name = item["name"] as? String,
-                  let value = item["value"] as? String,
-                  let domain = item["domain"] as? String else { return nil }
-            var properties: [HTTPCookiePropertyKey: Any] = [
-                .name: name, .value: value, .domain: domain,
-                .path: (item["path"] as? String) ?? "/",
-            ]
-            if item["secure"] as? Bool == true { properties[.secure] = "TRUE" }
-            if let expires = item["expires"] as? Double {
-                let date = Date(timeIntervalSince1970: expires)
-                if date < now { return nil }
-                properties[.expires] = date
-            }
-            return HTTPCookie(properties: properties)
-        }
+        cookies = WatchKeychain.parse(payload)
+        WatchKeychain.saveCookies(cookies.isEmpty ? [] : payload)
+        WidgetCenter.shared.reloadAllTimelines()
     }
 }
 
