@@ -149,6 +149,7 @@ describe("settings admin stale target safety", () => {
       bodyConditionScale: 5 as const,
       compactCloseout: true,
       prescribesMedications: false,
+      herbalPrescriptionsOnly: false,
     };
     const { db, updateSet } = createDb({
       updatedRows: [{ settings: { ambulatoryWorkspace } }],

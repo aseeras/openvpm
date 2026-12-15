@@ -625,7 +625,7 @@ public class ZenPawsGlassesPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func startMode(_ call: CAPPluginCall) {
         Task { @MainActor in
             do {
-                try await GlassesMode.shared.start()
+                try await GlassesMode.shared.start(usePhone: call.getString("device") == "phone")
                 call.resolve(GlassesMode.shared.state.dictionary)
             } catch let failure as GlassesFailure {
                 call.reject(failure.message, "GLASSES")
@@ -662,6 +662,15 @@ public class ZenPawsGlassesPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func capturePhoto(_ call: CAPPluginCall) {
         Task { @MainActor in
             do {
+                // Phone mode has no glasses: the phone's camera takes it.
+                if GlassesMode.shared.state.phone {
+                    guard let jpeg = try await PhoneCamera.shared.takePhoto() else {
+                        call.reject("Photo cancelled.", "GLASSES")
+                        return
+                    }
+                    call.resolve(["base64": jpeg.base64EncodedString(), "mimeType": "image/jpeg"])
+                    return
+                }
                 let jpeg = try await GlassesCamera.shared.takePhoto()
                 call.resolve(["base64": jpeg.base64EncodedString(), "mimeType": "image/jpeg"])
             } catch let failure as GlassesFailure {
@@ -680,5 +689,79 @@ public class ZenPawsGlassesPlugin: CAPPlugin, CAPBridgedPlugin {
                 "devices": wearables.devices.count,
             ])
         }
+    }
+}
+
+/// The phone's own camera, for phone mode's "take a photo": opens the
+/// camera over the app and returns the photo as a JPEG, or nil when the vet
+/// cancels.
+@MainActor
+final class PhoneCamera: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+    static let shared = PhoneCamera()
+    private var pending: CheckedContinuation<Data?, Never>?
+
+    func takePhoto() async throws -> Data? {
+        guard UIApplication.shared.applicationState == .active else {
+            throw GlassesFailure(message: "Unlock the phone to take a photo.")
+        }
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+            throw GlassesFailure(message: "The phone's camera isn't available. Allow the camera for ZenPaws in the iPhone's Settings.")
+        }
+        guard pending == nil else {
+            throw GlassesFailure(message: "The camera is already open.")
+        }
+        guard let presenter = Self.topViewController() else {
+            throw GlassesFailure(message: "Open ZenPaws on the phone to take a photo.")
+        }
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.cameraCaptureMode = .photo
+        picker.delegate = self
+        return await withCheckedContinuation { continuation in
+            pending = continuation
+            presenter.present(picker, animated: true)
+        }
+    }
+
+    func imagePickerController(_ picker: UIImagePickerController,
+                               didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+        let image = info[.originalImage] as? UIImage
+        picker.dismiss(animated: true)
+        finish(image.flatMap(Self.jpeg))
+    }
+
+    func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+        picker.dismiss(animated: true)
+        finish(nil)
+    }
+
+    private func finish(_ data: Data?) {
+        let continuation = pending
+        pending = nil
+        continuation?.resume(returning: data)
+    }
+
+    /// Upright, at most 2048 px on the long side, like glasses photos.
+    private static func jpeg(_ image: UIImage) -> Data? {
+        let longest = max(image.size.width, image.size.height)
+        guard longest > 0 else { return nil }
+        let scale = min(1, 2048 / longest)
+        let size = CGSize(width: (image.size.width * scale).rounded(), height: (image.size.height * scale).rounded())
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let upright = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+        return upright.jpegData(compressionQuality: 0.85)
+    }
+
+    private static func topViewController() -> UIViewController? {
+        let scene = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive }
+        var top = scene?.windows.first { $0.isKeyWindow }?.rootViewController
+        while let presented = top?.presentedViewController { top = presented }
+        return top
     }
 }

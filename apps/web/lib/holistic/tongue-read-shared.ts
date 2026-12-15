@@ -4,11 +4,13 @@
  *
  * The reading is a DRAFT for the veterinarian. It describes what the photo
  * shows (colour, coat, shape, moisture), suggests TCVM patterns with stated
- * uncertainty, and says what in the photo may be misleading. It never
- * suggests treatment, herbs, or doses.
+ * uncertainty, says what in the photo may be misleading, and suggests
+ * Chinese herbal formulas that fit those patterns for the vet to consider.
+ * It never gives doses: the vet decides whether and how much to give.
  */
 
 import { stripDoses } from "@/lib/cardiology/cardiac-workup-shared";
+import { findFormula } from "./tcm-reference";
 
 export type TongueConfidence = "high" | "moderate" | "low";
 export type TonguePhotoQuality = "good" | "fair" | "poor" | "unusable";
@@ -18,6 +20,19 @@ export interface TonguePattern {
   confidence: TongueConfidence;
   /** What in the photo supports it. */
   why: string[];
+}
+
+/** A herbal formula the vet may consider. A suggestion, never a prescription. */
+export interface TongueHerbSuggestion {
+  formula: string;
+  /** Which of the reading's patterns it is for. */
+  forPattern: string;
+  /** Why it fits that pattern. */
+  why: string;
+  /** Interactions, conditions, and things to check before giving it. */
+  cautions: string;
+  /** True when the formula is on the practice's reference list. */
+  inReference: boolean;
 }
 
 export interface TongueReading {
@@ -41,6 +56,8 @@ export interface TongueReading {
     distribution: string;
   };
   patterns: TonguePattern[];
+  /** Herbal formulas to consider for those patterns (at most three, no doses). */
+  herbs: TongueHerbSuggestion[];
   /** Things outside the photo that change a tongue (panting, a drink, food). */
   confounders: string[];
   /** One line the vet can put in the workup's Tongue field after editing. */
@@ -149,6 +166,34 @@ export function parseTongueReading(text: string): TongueReading | null {
           .filter((p) => p.name)
           .slice(0, 3);
 
+  // Herbs only follow from a pattern the reading kept. No patterns (or an
+  // unusable photo) means no herbs.
+  const herbs: TongueHerbSuggestion[] =
+    patterns.length === 0 || !Array.isArray(record.herbs)
+      ? []
+      : record.herbs
+          .map((raw) => {
+            const item = obj(raw);
+            const name = str(item?.formula, 120);
+            const known = name ? findFormula(name) : undefined;
+            return {
+              formula: known?.name ?? name,
+              forPattern: str(item?.forPattern, 120),
+              why: str(item?.why),
+              cautions: [str(item?.cautions), known?.cautions ?? ""]
+                .filter(Boolean)
+                .filter((c, i, all) => all.indexOf(c) === i)
+                .join(" "),
+              inReference: Boolean(known),
+            };
+          })
+          .filter((h) => h.formula)
+          .filter(
+            (h, i, all) =>
+              all.findIndex((o) => o.formula.toLowerCase() === h.formula.toLowerCase()) === i,
+          )
+          .slice(0, 3);
+
   const reading: TongueReading = {
     photoQuality,
     photoIssues: strList(record.photoIssues, 6),
@@ -170,6 +215,7 @@ export function parseTongueReading(text: string): TongueReading | null {
       distribution: str(coat.distribution, 200),
     },
     patterns,
+    herbs,
     confounders: strList(record.confounders, 6),
     chartLine: str(record.chartLine, TONGUE_CHART_LINE_MAX_LENGTH),
     uncertainty: str(record.uncertainty, 600),
@@ -220,6 +266,18 @@ export function formatTongueReadingAsText(reading: TongueReading): string {
       out.push(
         `- ${p.name} (${p.confidence} confidence)${p.why.length ? `: ${p.why.join("; ")}` : ""}`,
       );
+    }
+  }
+  if (reading.herbs.length > 0) {
+    out.push("Herbs to consider (suggestions for the veterinarian, no doses):");
+    for (const h of reading.herbs) {
+      const parts = [
+        `- ${h.formula}${h.forPattern ? ` for ${h.forPattern}` : ""}`,
+        h.why ? `: ${h.why}` : "",
+        h.cautions ? ` Cautions: ${h.cautions}` : "",
+        h.inReference ? "" : " (not on the practice formula list; check it)",
+      ];
+      out.push(parts.join(""));
     }
   }
   if (reading.confounders.length > 0) {

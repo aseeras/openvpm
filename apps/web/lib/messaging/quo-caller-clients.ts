@@ -7,6 +7,7 @@ import { configuredModel, isAgentConfigured } from "@/lib/agent/runner";
 import { appBaseUrl } from "@/lib/app-url";
 import { queueInboxAlert } from "@/lib/communications/inbox-alert";
 import { withSystem } from "@/lib/tenant-db";
+import { CALLER_CLIENT_SOURCE } from "@/lib/clients/caller-review";
 import { appendSmsConsentEventInTransaction } from "./consent-events";
 import {
   findMessagingLocationCandidatesForWebhookInTransaction,
@@ -34,7 +35,7 @@ import {
  * Off unless the practice sets `settings.callerClients.enabled`.
  */
 
-export const QUO_CALLER_CLIENT_SOURCE = "quo_call";
+export const QUO_CALLER_CLIENT_SOURCE = CALLER_CLIENT_SOURCE;
 
 /**
  * Evidence stored with spoken SMS consent. The practice's phone agent must ask
@@ -445,7 +446,8 @@ export function describeNewCallerClient(opts: {
         ]
       : []),
     "",
-    'These details come from the AI phone agent and may be misheard. Please check the spelling, then remove "Needs review" from the client\'s notes.',
+    "These details come from the AI phone agent and may be misheard, so check the spelling.",
+    'Once you have talked with the caller, open the client and choose "Keep client" if they will use your services, or "Not using us" to remove them. Callers waiting for a decision are listed at the top of the Clients page.',
     opts.possibleDuplicateName
       ? `Possible duplicate: ${opts.possibleDuplicateName} already has this email address.`
       : null,
