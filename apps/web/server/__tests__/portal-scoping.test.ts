@@ -217,6 +217,22 @@ describe("portal public read scoping", () => {
     expect(petDetail).not.toContain("soapNotes");
   });
 
+  it("scopes the latest body condition score to this pet's practice vitals", () => {
+    const petDetail = src.slice(
+      src.indexOf("  getPetDetail: portalProcedure"),
+      src.indexOf("  getVaccinationCertificateData: portalProcedure"),
+    );
+    const bcs = petDetail.slice(
+      petDetail.indexOf("score: vitalSigns.bodyConditionScore"),
+      petDetail.indexOf("const latestBodyCondition"),
+    );
+    expect(bcs).toContain("eq(vitalSigns.patientId, patient.id)");
+    expect(bcs).toContain("eq(vitalSigns.practiceId, client.practiceId)");
+    expect(bcs).toContain("isNull(vitalSigns.deletedAt)");
+    expect(bcs).toContain("bcs_correction.vital_sign_id");
+    expect(bcs).not.toContain("notes:");
+  });
+
   it("projects only client-facing patient fields from pet detail", () => {
     const petDetail = src.slice(
       src.indexOf("  getPetDetail: portalProcedure"),

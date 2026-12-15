@@ -507,6 +507,7 @@ export const portalRouter = createRouter({
         allergies,
         vaccinations,
         activeRx,
+        bodyConditions,
       ] = await Promise.all([
         ctx.db
           .select({
@@ -710,7 +711,36 @@ export const portalRouter = createRouter({
               isNull(prescriptions.deletedAt),
             ),
           ),
+
+        // Latest body condition score from visit vitals, used by the
+        // owner-facing feeding guide to tell maintain from lose/gain.
+        // Vitals marked entered-in-error are left out.
+        ctx.db
+          .select({
+            score: vitalSigns.bodyConditionScore,
+            scale: vitalSigns.bodyConditionScale,
+            recordedAt: vitalSigns.recordedAt,
+          })
+          .from(vitalSigns)
+          .where(
+            and(
+              eq(vitalSigns.patientId, patient.id),
+              eq(vitalSigns.practiceId, client.practiceId),
+              isNull(vitalSigns.deletedAt),
+              isNotNull(vitalSigns.bodyConditionScore),
+              sql`not exists (
+                select 1
+                from ${clinicalRecordCorrections} as bcs_correction
+                where bcs_correction.practice_id = ${client.practiceId}
+                  and bcs_correction.vital_sign_id = ${vitalSigns.id}
+              )`,
+            ),
+          )
+          .orderBy(desc(vitalSigns.recordedAt))
+          .limit(1),
       ]);
+
+      const latestBodyCondition = bodyConditions[0];
 
       return {
         ...patient,
@@ -738,6 +768,14 @@ export const portalRouter = createRouter({
         allergies,
         vaccinations,
         prescriptions: activeRx,
+        bodyCondition:
+          latestBodyCondition && latestBodyCondition.score !== null
+            ? {
+                score: latestBodyCondition.score,
+                scale: latestBodyCondition.scale,
+                recordedAt: latestBodyCondition.recordedAt,
+              }
+            : null,
       };
     }),
 
