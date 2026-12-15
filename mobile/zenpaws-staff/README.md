@@ -55,6 +55,20 @@ What the native layer adds (`ios/App/App/StaffBridgeViewController.swift`):
   not set them yet. The toolkit needs iOS 17.2, so the app does
   too. Meta does not yet allow toolkit apps in the App Store, so the
   app stays on TestFlight internal testing, which has no App Review.
+- **Apple Watch** (`ios/App/Watch`, target `ZenPawsWatch`, bundle id
+  `com.zenpawsdvm.staff.watchkitapp`, watchOS 10+): ships inside the staff
+  app and installs on the paired watch. It shows today's visits in order;
+  each visit has the pet's alerts, the reason, the client's address
+  (Directions opens Maps) and phone (Call client), and one button for the
+  next step: Arrived, Start exam, Finish visit (the same status rules as the
+  schedule). **Ask ZenPaws** takes a spoken or scribbled question for the
+  clinic assistant, shows the answer and reads it aloud; like Siri it is
+  read-only. The watch has no sign-in of its own: the phone hands it the
+  clinic site's sign-in cookies over WatchConnectivity
+  (`ios/App/App/WatchSync.swift`), the watch keeps them in its Keychain and
+  calls `/api/watch/today`, `/api/watch/visit-status` and
+  `/api/assistant/ask` directly. Signing out on the phone signs the watch
+  out the next time the phone app opens.
 - **Offline:** `www/offline.html` is shown when the system cannot be reached.
 - **Builds:** `.github/workflows/zenpaws-staff-ios-testflight.yml` archives
   the app on a GitHub macOS runner and uploads it to TestFlight whenever this

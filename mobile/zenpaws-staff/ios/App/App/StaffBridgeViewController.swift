@@ -33,6 +33,8 @@ class StaffBridgeViewController: CAPBridgeViewController {
         // Draw the acupuncture lens pictures while the app is open, so the
         // glasses can show them later with the phone locked.
         warmAcupointPictures()
+        // Signing in or out on the phone reaches the Apple Watch app.
+        WatchSync.shared.pushSignIn()
     }
 
     // MARK: Glasses mode

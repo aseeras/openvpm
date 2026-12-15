@@ -6,7 +6,10 @@
 import { createSign } from "node:crypto";
 
 const BUNDLE_ID = process.env.BUNDLE_ID ?? "com.zenpawsdvm.staff";
-const APP_NAME = "ZenPaws VPM";
+const APP_NAME = process.env.BUNDLE_NAME ?? "ZenPaws VPM";
+// The Apple Watch app (com.zenpawsdvm.staff.watchkitapp) uses none of the
+// phone app's capabilities: register it with WATCH_APP=1 to skip them.
+const WATCH_APP = process.env.WATCH_APP === "1";
 const { ASC_KEY_ID, ASC_ISSUER_ID, ASC_PRIVATE_KEY } = process.env;
 if (!ASC_KEY_ID || !ASC_ISSUER_ID || !ASC_PRIVATE_KEY) {
   console.error("Missing App Store Connect API key secrets.");
@@ -73,6 +76,8 @@ async function turnOn(capabilityType, label, settings) {
   if (result.ok || result.status === 409) console.log(`${label} is on.`);
   else console.log(`Note: could not turn on ${label} (HTTP ${result.status}); Xcode will try during signing.`);
 }
+
+if (WATCH_APP) process.exit(0);
 
 await turnOn("ASSOCIATED_DOMAINS", "Associated Domains");
 // Meta glasses send photos over a direct Wi-Fi link that the toolkit sets up.

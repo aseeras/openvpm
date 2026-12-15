@@ -1,0 +1,63 @@
+# Compiles the ZenPaws VPM staff app and its Apple Watch app on a macOS
+# runner for every pull request that changes them, without signing or
+# uploading anything, so Swift mistakes show up before a TestFlight build.
+name: ZenPaws staff iOS build check
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "mobile/zenpaws-staff/ios/**"
+      - "mobile/zenpaws-staff/package*.json"
+      - "mobile/zenpaws-staff/capacitor.config.json"
+      - ".github/workflows/zenpaws-staff-ios-build.yml"
+
+concurrency:
+  group: zenpaws-staff-ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: mobile/zenpaws-staff
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/zenpaws-staff/package-lock.json
+
+      - name: Install and sync the native project
+        run: |
+          npm ci --no-audit --no-fund
+          npx cap sync ios
+
+      - name: Build the Apple Watch app (simulator)
+        run: |
+          xcodebuild build \
+            -project ios/App/App.xcodeproj \
+            -target ZenPawsWatch \
+            -configuration Release \
+            -sdk watchsimulator \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Build the iPhone app with the watch app inside (unsigned)
+        run: |
+          xcodebuild build \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            CODE_SIGNING_ALLOWED=NO
