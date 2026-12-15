@@ -154,6 +154,8 @@ export default function PortalHomePage() {
               : "Video rechecks open up once the veterinarian has seen your pet at home. Book a house call to get started."
             : data.practice.prescribesMedications === false
               ? `Quick rechecks, care questions and acupuncture follow-ups from your couch. For established ${data.practice.name} patients.`
+              : data.practice.herbalPrescriptionsOnly
+                ? `Quick rechecks, herbal formula questions and acupuncture follow-ups from your couch. For established ${data.practice.name} patients.`
               : `Quick rechecks, medication questions and acupuncture follow-ups from your couch. For established ${data.practice.name} patients.`}
         </p>
         <Link

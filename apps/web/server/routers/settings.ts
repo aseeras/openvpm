@@ -559,6 +559,7 @@ interface PracticeSettings {
     bodyConditionScale: (typeof BODY_CONDITION_SCALES)[number];
     compactCloseout: boolean;
     prescribesMedications?: boolean;
+    herbalPrescriptionsOnly?: boolean;
   };
   /** In-app value tour + finish-setup card progress. */
   onboardingState?: {
@@ -925,6 +926,7 @@ export const settingsRouter = createRouter({
           bodyConditionScale: z.union([z.literal(5), z.literal(9)]),
           compactCloseout: z.boolean(),
           prescribesMedications: z.boolean().optional(),
+          herbalPrescriptionsOnly: z.boolean().optional(),
         })
         .strict(),
     )

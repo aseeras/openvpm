@@ -129,6 +129,9 @@ export function AmbulatoryWorkspaceSettingsCard({
               setDraft({
                 ...current,
                 prescribesMedications: event.currentTarget.checked,
+                herbalPrescriptionsOnly: event.currentTarget.checked
+                  ? current.herbalPrescriptionsOnly
+                  : false,
               })
             }
           />
@@ -139,6 +142,28 @@ export function AmbulatoryWorkspaceSettingsCard({
             </span>
           </span>
         </label>
+
+        {current.prescribesMedications ? (
+          <label className="flex cursor-pointer items-center gap-3 rounded-md border border-border px-3 py-2">
+            <Checkbox
+              checked={current.herbalPrescriptionsOnly}
+              disabled={update.isPending}
+              onChange={(event) =>
+                setDraft({
+                  ...current,
+                  herbalPrescriptionsOnly: event.currentTarget.checked,
+                })
+              }
+            />
+            <span className="text-sm font-medium">
+              Herbal prescriptions only
+              <span className="block text-xs font-normal text-muted-foreground">
+                Prescriptions are limited to herbal formulas and supplements.
+                Drug and controlled-substance names are refused.
+              </span>
+            </span>
+          </label>
+        ) : null}
       </div>
 
       <div className="flex justify-end">

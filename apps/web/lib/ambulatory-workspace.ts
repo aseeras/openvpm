@@ -15,6 +15,12 @@ export interface AmbulatoryWorkspaceSettings {
    * needed" without asking, unless a prescription is linked to the visit.
    */
   prescribesMedications: boolean;
+  /**
+   * True for practices that prescribe herbal formulas and supplements only,
+   * never drugs or controlled substances. Only meaningful while
+   * prescribesMedications is true; prescriptions are then limited to herbs.
+   */
+  herbalPrescriptionsOnly: boolean;
 }
 
 export const DEFAULT_AMBULATORY_WORKSPACE_SETTINGS: AmbulatoryWorkspaceSettings =
@@ -24,6 +30,7 @@ export const DEFAULT_AMBULATORY_WORKSPACE_SETTINGS: AmbulatoryWorkspaceSettings 
     bodyConditionScale: 9,
     compactCloseout: true,
     prescribesMedications: true,
+    herbalPrescriptionsOnly: false,
   };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -55,6 +62,9 @@ export function ambulatoryWorkspaceSettings(
     bodyConditionScale: candidate.bodyConditionScale === 5 ? 5 : 9,
     compactCloseout: candidate.compactCloseout !== false,
     prescribesMedications: candidate.prescribesMedications !== false,
+    herbalPrescriptionsOnly:
+      candidate.prescribesMedications !== false &&
+      candidate.herbalPrescriptionsOnly === true,
   };
 }
 

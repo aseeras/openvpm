@@ -326,6 +326,9 @@ async function practicePortalProfile(db: any, practiceId: string) {
     // Practices that never prescribe hide refill shortcuts in the portal.
     prescribesMedications: ambulatoryWorkspaceSettings(practice.settings)
       .prescribesMedications,
+    // Herbal-only practices label prescriptions as herbal formulas.
+    herbalPrescriptionsOnly: ambulatoryWorkspaceSettings(practice.settings)
+      .herbalPrescriptionsOnly,
   };
 }
 

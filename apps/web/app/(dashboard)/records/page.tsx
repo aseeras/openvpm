@@ -73,6 +73,12 @@ import {
   isLabRequiredTextInputValid,
 } from "@/lib/records/lab-policy";
 import {
+  HERBAL_FORMULA_DATALIST_ID,
+  HerbalFormulaDatalist,
+  HerbalPrescriptionGuard,
+  herbalPrescriptionReady,
+} from "@/components/records/herbal-prescription-guard";
+import {
   VaccinationFormFields,
   initialVaccinationForm,
   isVaccinationFormValid,
@@ -325,6 +331,7 @@ type PrescriptionFormState = {
   endDate: string;
   instructions: string;
   acknowledgeSafetyWarnings: boolean;
+  herbalConfirmed: boolean;
 };
 
 function initialLabResultForm(): LabResultFormState {
@@ -372,6 +379,7 @@ function initialPrescriptionForm(timeZone?: string | null): PrescriptionFormStat
     endDate: "",
     instructions: "",
     acknowledgeSafetyWarnings: false,
+    herbalConfirmed: false,
   };
 }
 
@@ -741,6 +749,9 @@ function RecordsPageContent() {
     recordsSettingsError || recordsSettingsMissing || !recordsSettings.data
       ? null
       : recordsSettings.data;
+  const herbalPrescriptionsOnly =
+    verifiedRecordsSettings?.ambulatoryWorkspace?.herbalPrescriptionsOnly ===
+    true;
   const recordsTimeZone = verifiedRecordsSettings
     ? verifiedRecordsSettings.timezone
     : undefined;
@@ -1229,6 +1240,11 @@ function RecordsPageContent() {
     !prescriptionSafetyUnavailable &&
     (!verifiedPrescriptionSafety?.requiresOverride ||
       prescriptionForm.acknowledgeSafetyWarnings) &&
+    (!herbalPrescriptionsOnly ||
+      herbalPrescriptionReady(
+        prescriptionForm.medicationName,
+        prescriptionForm.herbalConfirmed
+      )) &&
     !createPrescription.isPending;
 
   return (
@@ -2079,7 +2095,9 @@ function RecordsPageContent() {
                       }}
                     >
                       <Plus className="mr-2 h-4 w-4" />
-                      New Prescription
+                      {herbalPrescriptionsOnly
+                        ? "New Herbal Prescription"
+                        : "New Prescription"}
                     </Button>
                   </div>
                 )}
@@ -2127,27 +2145,45 @@ function RecordsPageContent() {
                         acknowledgeSafetyWarnings:
                           warnings.length > 0 &&
                           prescriptionForm.acknowledgeSafetyWarnings,
+                        herbalConfirmed:
+                          herbalPrescriptionsOnly &&
+                          prescriptionForm.herbalConfirmed,
                       });
                     }}
                   >
                     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                       <div>
                         <label className="block text-xs font-medium text-muted-foreground mb-1">
-                          Medication *
+                          {herbalPrescriptionsOnly
+                            ? "Herbal formula *"
+                            : "Medication *"}
                         </label>
                         <Input
                           required
                           value={prescriptionForm.medicationName}
                           maxLength={PRESCRIPTION_MEDICATION_NAME_MAX_LENGTH}
+                          list={
+                            herbalPrescriptionsOnly
+                              ? HERBAL_FORMULA_DATALIST_ID
+                              : undefined
+                          }
                           onChange={(e) =>
                             setPrescriptionForm((current) => ({
                               ...current,
                               medicationName: e.target.value,
                               acknowledgeSafetyWarnings: false,
+                              herbalConfirmed: false,
                             }))
                           }
-                          placeholder="e.g. Carprofen"
+                          placeholder={
+                            herbalPrescriptionsOnly
+                              ? "e.g. Du Huo Ji Sheng Tang"
+                              : "e.g. Carprofen"
+                          }
                         />
+                        {herbalPrescriptionsOnly ? (
+                          <HerbalFormulaDatalist />
+                        ) : null}
                       </div>
                       <div>
                         <label className="block text-xs font-medium text-muted-foreground mb-1">
@@ -2323,11 +2359,24 @@ function RecordsPageContent() {
                     </div>
 
                     <div className="mt-4 space-y-3">
-                      <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                        Controlled-substance recordkeeping is not automated.
-                        When applicable, complete the clinic&apos;s required
-                        controlled drug log separately.
-                      </p>
+                      {herbalPrescriptionsOnly ? (
+                        <HerbalPrescriptionGuard
+                          medicationName={prescriptionForm.medicationName}
+                          herbalConfirmed={prescriptionForm.herbalConfirmed}
+                          onConfirmChange={(confirmed) =>
+                            setPrescriptionForm((current) => ({
+                              ...current,
+                              herbalConfirmed: confirmed,
+                            }))
+                          }
+                        />
+                      ) : (
+                        <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                          Controlled-substance recordkeeping is not automated.
+                          When applicable, complete the clinic&apos;s required
+                          controlled drug log separately.
+                        </p>
+                      )}
                       <PrescriptionSafetyPanel
                         medicationName={medicationNameForSafety}
                         isLoading={prescriptionSafety.isFetching}
@@ -2373,7 +2422,9 @@ function RecordsPageContent() {
                         {createPrescription.isPending ? (
                           <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                         ) : null}
-                        Save Prescription
+                        {herbalPrescriptionsOnly
+                          ? "Save Herbal Prescription"
+                          : "Save Prescription"}
                       </Button>
                       <Button
                         type="button"
