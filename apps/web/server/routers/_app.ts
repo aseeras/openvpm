@@ -40,6 +40,7 @@ import { subscriptionRouter } from "./subscription";
 import { adminRouter } from "./admin";
 import { messagingRouter } from "./messaging";
 import { textingAssistantRouter } from "./texting-assistant";
+import { visitFollowUpsRouter } from "./visit-follow-ups";
 import { bookingRouter } from "./booking";
 import { careRemindersRouter } from "./care-reminders";
 import { migrationArchiveRouter } from "./migration-archive";
@@ -92,6 +93,7 @@ export const appRouter = createRouter({
   admin: adminRouter,
   messaging: messagingRouter,
   textingAssistant: textingAssistantRouter,
+  visitFollowUps: visitFollowUpsRouter,
   booking: bookingRouter,
   careReminders: careRemindersRouter,
   migrationArchive: migrationArchiveRouter,

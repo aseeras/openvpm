@@ -9,6 +9,7 @@ import {
 } from "@openpims/db";
 import { createRouter, protectedProcedure, requireRole } from "../trpc";
 import { isAgentConfigured } from "@/lib/agent/runner";
+import { sendFollowUpDraft } from "@/lib/visit-follow-ups/sweep";
 import {
   formatLocal,
   loadAssistantPractice,
@@ -119,6 +120,7 @@ export const textingAssistantRouter = createRouter({
         .select({
           id: communications.id,
           clientId: communications.clientId,
+          channel: communications.channel,
           subject: communications.subject,
           content: communications.content,
           dedupeKey: communications.dedupeKey,
@@ -133,9 +135,26 @@ export const textingAssistantRouter = createRouter({
           ),
         )
         .limit(1);
-      const to = phoneFromAssistantSubject(draft?.subject ?? null);
-      if (!draft || !to)
-        throw notFound("That draft was already sent or removed.");
+      if (!draft) throw notFound("That draft was already sent or removed.");
+      const to = phoneFromAssistantSubject(draft.subject ?? null);
+      // Visit follow-up drafts (check-in, rebook, review) may be texts or
+      // emails and keep their own subject line once sent.
+      const followUp = await sendFollowUpDraft({
+        practiceId: ctx.practiceId,
+        draft,
+        content: input.content,
+        to,
+      });
+      if (followUp) {
+        if (followUp.status === "failed") {
+          throw new TRPCError({
+            code: "PRECONDITION_FAILED",
+            message: `The message was not sent: ${followUp.error}`,
+          });
+        }
+        return { status: followUp.status };
+      }
+      if (!to) throw notFound("That draft was already sent or removed.");
       const result = await sendClinicText({
         practiceId: ctx.practiceId,
         to,
