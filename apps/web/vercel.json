@@ -63,6 +63,10 @@
       "schedule": "*/5 * * * *"
     },
     {
+      "path": "/api/cron/visit-follow-ups",
+      "schedule": "20 * * * *"
+    },
+    {
       "path": "/api/cron/morning-briefing",
       "schedule": "5 * * * *"
     },
