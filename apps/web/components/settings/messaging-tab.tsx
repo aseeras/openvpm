@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { TextingAssistantCard } from "@/components/settings/texting-assistant-card";
+import { VisitFollowUpsCard } from "@/components/settings/visit-follow-ups-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -298,6 +299,7 @@ export function MessagingTab() {
       ) : null}
 
       <TextingAssistantCard />
+      <VisitFollowUpsCard />
     </div>
   );
 }

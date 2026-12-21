@@ -354,6 +354,44 @@ export async function sendAppointmentReminder(data: {
 }
 
 // ---------------------------------------------------------------------------
+// Visit follow-up (check-in, rebook reminder, review request)
+// ---------------------------------------------------------------------------
+
+export async function sendVisitFollowUpEmail(data: {
+  to: string;
+  subject: string;
+  /** Plain text message; https links in it become clickable. */
+  text: string;
+  practiceName: string;
+  practicePhone?: string;
+}): Promise<{ success: boolean; id?: string; error?: string }> {
+  // Escape everything, then turn https links back into clickable links.
+  const paragraph = escapeEmailHtml(data.text).replace(
+    /https:\/\/[^\s<]+/g,
+    (url) => `<a href="${url}" style="color:#0d9488;">${url}</a>`,
+  );
+  const body = `
+    <p style="margin:0 0 16px;color:#111827;font-size:15px;line-height:1.6;">${paragraph}</p>
+  `;
+  const html = emailLayout(
+    escapeEmailHtml(data.practiceName),
+    body,
+    practiceFooter({
+      practiceName: escapeEmailHtml(data.practiceName),
+      practicePhone: data.practicePhone
+        ? escapeEmailHtml(data.practicePhone)
+        : undefined,
+    }),
+  );
+  const result = await sendEmail({
+    to: data.to,
+    subject: data.subject,
+    html,
+  });
+  return { success: result.success, id: result.id, error: result.error };
+}
+
+// ---------------------------------------------------------------------------
 // Pre-appointment check-in form link
 // ---------------------------------------------------------------------------
 
