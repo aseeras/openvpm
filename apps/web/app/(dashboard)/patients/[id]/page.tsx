@@ -34,6 +34,7 @@ import Link from "next/link";
 import { trpc } from "@/lib/trpc";
 import { WeightCorrectionDialog } from "@/components/records/weight-correction-dialog";
 import { SendRecords } from "@/components/records/send-records";
+import { RequestRecords } from "@/components/records/request-records";
 import {
   dateTimeLocalInputUtcInstant,
   formatDateTimeLocalInputForTimeZone,
@@ -1217,10 +1218,13 @@ export default function PatientDetailPage() {
               Download records
             </Button>
             {canManagePatientDetail && (
-              <SendRecords
-                patientId={patient.id}
-                buildRecordsPdf={buildRecordsPdf}
-              />
+              <>
+                <SendRecords
+                  patientId={patient.id}
+                  buildRecordsPdf={buildRecordsPdf}
+                />
+                <RequestRecords patientId={patient.id} />
+              </>
             )}
             {canManagePatientDetail && (
               <Button

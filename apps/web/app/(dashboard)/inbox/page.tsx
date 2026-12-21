@@ -30,6 +30,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/common/empty-state";
 import { AssistantActions } from "@/components/inbox/assistant-actions";
+import { TextedFiles } from "@/components/inbox/texted-files";
 import { cn } from "@/lib/utils";
 import {
   CLIENT_SEARCH_MAX_LENGTH,
@@ -1141,6 +1142,16 @@ export default function InboxPage() {
                           <p className="text-sm whitespace-pre-wrap">
                             {msg.content}
                           </p>
+
+                          {!isOutbound &&
+                          msg.channel === "sms" &&
+                          selectedClientId ? (
+                            <TextedFiles
+                              clientId={selectedClientId}
+                              communicationId={msg.id}
+                              canMutate={canMutateInbox}
+                            />
+                          ) : null}
 
                           <div
                             className={cn(

@@ -216,6 +216,14 @@ jobs:
           RECORDS_RELEASE_DB_INTEGRATION: "1"
         run: pnpm --filter @openpims/web exec vitest run server/__tests__/records-releases.integration.test.ts
 
+      # Asking a previous clinic for records needs the owner's signed
+      # request; its upload link never opens once stopped, expired or unsent.
+      # Texted photos can only be filed on the sender's own pets.
+      - name: Execute records request contract
+        env:
+          RECORDS_RELEASE_DB_INTEGRATION: "1"
+        run: pnpm --filter @openpims/web exec vitest run server/__tests__/records-requests.integration.test.ts
+
       # Steven Dennis exposed a real route-level patient merge 500 caused by
       # changing isolation inside a nested savepoint. Exercise the protected
       # router as openpims_app and prove the event is written in the outer

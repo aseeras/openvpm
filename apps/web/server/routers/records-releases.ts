@@ -33,7 +33,7 @@ import {
   uniqueFileIds,
 } from "@/lib/records/records-release";
 
-type Ctx = { db: Database; practiceId: string };
+export type RecordsCtx = { db: Database; practiceId: string };
 
 function activePracticePredicate(practiceId: string) {
   return sql`exists (
@@ -44,11 +44,14 @@ function activePracticePredicate(practiceId: string) {
   )`;
 }
 
-async function loadPatient(ctx: Ctx, patientId: string) {
+export async function loadPatient(ctx: RecordsCtx, patientId: string) {
   const [patient] = await ctx.db
     .select({
       id: patients.id,
       name: patients.name,
+      species: patients.species,
+      breed: patients.breed,
+      clientId: clients.id,
       clientFirstName: clients.firstName,
       clientLastName: clients.lastName,
     })
@@ -75,8 +78,12 @@ async function loadPatient(ctx: Ctx, patientId: string) {
   return patient;
 }
 
-/** Signed records-release consents on file for this patient, newest first. */
-async function listReleaseConsents(ctx: Ctx, patientId: string) {
+/** Signed consents of one starter form on file for this patient, newest first. */
+export async function listSignedConsents(
+  ctx: RecordsCtx,
+  patientId: string,
+  slug: string,
+) {
   return ctx.db
     .select({
       id: consentRequests.id,
@@ -84,6 +91,7 @@ async function listReleaseConsents(ctx: Ctx, patientId: string) {
       bodyText: consentRequests.bodyText,
       signerName: consentRequests.signerName,
       signedAt: consentRequests.signedAt,
+      fileId: consentRequests.fileId,
     })
     .from(consentRequests)
     .innerJoin(
@@ -98,7 +106,7 @@ async function listReleaseConsents(ctx: Ctx, patientId: string) {
         eq(consentRequests.practiceId, ctx.practiceId),
         eq(consentRequests.patientId, patientId),
         eq(consentRequests.status, "signed"),
-        eq(consentForms.slug, RECORDS_RELEASE_CONSENT_SLUG),
+        eq(consentForms.slug, slug),
         isNull(consentRequests.deletedAt),
       ),
     )
@@ -134,7 +142,7 @@ export const recordsReleasesRouter = createRouter({
       await loadPatient(ctx, input.patientId);
       const sender = alias(users, "records_release_sender");
       const [consents, releases] = await Promise.all([
-        listReleaseConsents(ctx, input.patientId),
+        listSignedConsents(ctx, input.patientId, RECORDS_RELEASE_CONSENT_SLUG),
         ctx.db
           .select({
             id: recordsReleases.id,
@@ -199,7 +207,7 @@ export const recordsReleasesRouter = createRouter({
     .mutation(async ({ ctx, input }) => {
       const patient = await loadPatient(ctx, input.patientId);
 
-      const consent = (await listReleaseConsents(ctx, input.patientId)).find(
+      const consent = (await listSignedConsents(ctx, input.patientId, RECORDS_RELEASE_CONSENT_SLUG)).find(
         (row) => row.id === input.consentRequestId,
       );
       if (!consent) {

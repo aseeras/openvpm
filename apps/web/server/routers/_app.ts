@@ -45,6 +45,8 @@ import { careRemindersRouter } from "./care-reminders";
 import { migrationArchiveRouter } from "./migration-archive";
 import { visitTreatmentPlansRouter } from "./visit-treatment-plans";
 import { recordsReleasesRouter } from "./records-releases";
+import { recordsRequestsRouter } from "./records-requests";
+import { textedFilesRouter } from "./texted-files";
 import { checkInsRouter } from "./check-ins";
 import { watchRouter } from "./watch";
 
@@ -97,6 +99,8 @@ export const appRouter = createRouter({
   migrationArchive: migrationArchiveRouter,
   visitTreatmentPlans: visitTreatmentPlansRouter,
   recordsReleases: recordsReleasesRouter,
+  recordsRequests: recordsRequestsRouter,
+  textedFiles: textedFilesRouter,
 });
 
 export type AppRouter = typeof appRouter;
