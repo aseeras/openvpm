@@ -50,6 +50,7 @@ import { GaitVideoPlayer } from "@/components/gait/gait-video-player";
 import { CapturePhotos } from "@/components/records/capture-photos";
 import { ConsentSign } from "@/components/records/consent-sign";
 import { OwnerCheckInCard } from "@/components/check-in/owner-check-in";
+import { InsuranceCard } from "@/components/insurance/insurance-card";
 import { RecentClinicalItems } from "@/components/records/recent-clinical-items";
 import { ClinicalCorrectionControl } from "@/components/records/clinical-correction-control";
 import { cn } from "@/lib/utils";
@@ -1628,6 +1629,24 @@ export default function PatientDetailPage() {
                 </div>
               </dl>
             </div>
+            <InsuranceCard
+              patient={{
+                id: patient.id,
+                clientId: patient.clientId,
+                name: patient.name,
+                species: patient.species,
+                breed: patient.breed,
+                sex: patient.sex,
+                dob: patient.dob,
+                microchipNumber: patient.microchipNumber,
+                clientFirstName: patient.clientFirstName,
+                clientLastName: patient.clientLastName,
+              }}
+              practiceName={recordsPracticeName}
+              practicePhone={recordsPracticePhone}
+              timeZone={recordsTimeZone}
+              role={session?.user?.role}
+            />
           </div>
         )}
 
