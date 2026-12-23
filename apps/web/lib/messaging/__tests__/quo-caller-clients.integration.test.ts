@@ -233,6 +233,10 @@ describeWithPostgres("new callers become clients", () => {
         .update(clients)
         .set({ deletedAt: new Date() })
         .where(eq(clients.id, client.id));
+      // Replaying the call that made the removed client does not bring it back.
+      expect((await syncQuoCallerToClients(call)).outcome).toBe(
+        "already_created",
+      );
       const again = { ...call, callId: `${callId}6` };
       expect((await syncQuoCallerToClients(again)).outcome).toBe("created");
       expect((await syncQuoCallerToClients(again)).outcome).toBe(

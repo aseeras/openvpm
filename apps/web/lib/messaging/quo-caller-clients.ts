@@ -1,5 +1,5 @@
 import { generateText } from "ai";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { clients, communications, patients, practices } from "@openpims/db";
 import { db, type Database } from "@openpims/db/client";
@@ -768,6 +768,22 @@ async function syncInTransaction(
       ),
     )
     .limit(1);
+  if (earlier) {
+    // A replayed or re-sent summary of a call that already made a client
+    // (since removed) does not bring that client back.
+    const [handled] = await tx
+      .select({ clientId: communications.clientId })
+      .from(communications)
+      .where(
+        and(
+          eq(communications.practiceId, practiceId),
+          eq(communications.dedupeKey, `quo:summary:${call.callId}`),
+          isNotNull(communications.clientId),
+        ),
+      )
+      .limit(1);
+    if (handled) return { outcome: "already_created" };
+  }
   const clientKey = earlier ? `${phone}#${call.callId}` : phone;
 
   const details = await getDetails();
