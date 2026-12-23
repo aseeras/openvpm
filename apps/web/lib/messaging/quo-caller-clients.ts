@@ -57,6 +57,10 @@ export type CallerDetails = {
   petName: string | null;
   petSpecies: string | null;
   petBreed: string | null;
+  /** Patient sex enum value, when the caller said it. */
+  petSex: "male" | "female" | "male_neutered" | "female_spayed" | null;
+  /** Estimated date of birth (YYYY-MM-DD) from the age the caller gave. */
+  petDob: string | null;
   reason: string | null;
   /** true: agreed to texts, false: declined, null: not asked or unclear. */
   smsConsent: boolean | null;
@@ -184,6 +188,76 @@ export function speciesFromText(raw: string | null | undefined): string | null {
   return null;
 }
 
+/** "Female, spayed" → female_spayed. Unclear answers stay null. */
+export function petSexFromText(
+  raw: string | null | undefined,
+): CallerDetails["petSex"] {
+  const value = raw?.toLowerCase() ?? "";
+  const female = /\b(female|girl|she|her|spayed)\b/.test(value);
+  const male = /\b(male|boy|he|his|neutered|castrated)\b/.test(
+    value.replace(/female/g, ""),
+  );
+  if (female === male) return null;
+  const fixed =
+    /\b(spayed|neutered|fixed|castrated)\b/.test(value) &&
+    !/\b(not|un|intact)\b/.test(value);
+  if (female) return fixed ? "female_spayed" : "female";
+  return fixed ? "male_neutered" : "male";
+}
+
+/**
+ * "10 years", "8 months old", "about 2 and a half" → an estimated date of
+ * birth (YYYY-MM-DD). Anything unclear stays null.
+ */
+export function petDobFromAge(
+  raw: string | null | undefined,
+  now: Date = new Date(),
+): string | null {
+  const value = raw?.toLowerCase() ?? "";
+  const words: Record<string, number> = {
+    one: 1,
+    two: 2,
+    three: 3,
+    four: 4,
+    five: 5,
+    six: 6,
+    seven: 7,
+    eight: 8,
+    nine: 9,
+    ten: 10,
+    eleven: 11,
+    twelve: 12,
+    thirteen: 13,
+    fourteen: 14,
+    fifteen: 15,
+    sixteen: 16,
+    seventeen: 17,
+    eighteen: 18,
+    nineteen: 19,
+    twenty: 20,
+  };
+  const match =
+    /(\d+(?:\.\d+)?|[a-z]+)\s*(?:and a half\s*)?(year|yr|month|mo|week|wk)?/.exec(
+      value.replace(/[^a-z0-9. ]+/g, " "),
+    );
+  if (!match) return null;
+  const count = /\d/.test(match[1]!) ? Number(match[1]) : words[match[1]!];
+  if (count === undefined || !Number.isFinite(count) || count <= 0) return null;
+  const half = /and a half/.test(value) ? 0.5 : 0;
+  const unit = match[2] ?? "year";
+  const months = unit.startsWith("w")
+    ? 0
+    : unit.startsWith("mo")
+      ? count + half
+      : (count + half) * 12;
+  const days = unit.startsWith("w") ? count * 7 : 0;
+  if (months > 12 * 35) return null;
+  const dob = new Date(now);
+  dob.setUTCMonth(dob.getUTCMonth() - Math.round(months));
+  dob.setUTCDate(dob.getUTCDate() - days);
+  return dob.toISOString().slice(0, 10);
+}
+
 function isSmsConsentLabel(label: string): boolean {
   return (
     /\b(sms|text|texts|texting|text message|text messages)\b/.test(label) &&
@@ -208,12 +282,15 @@ export function callerDetailsFromFields(
     petName: null,
     petSpecies: null,
     petBreed: null,
+    petSex: null,
+    petDob: null,
     reason: null,
     smsConsent: null,
     smsConsentAnswer: null,
   };
   let fullName: string | null = null;
   const addressParts: string[] = [];
+  const sexAnswers: string[] = [];
 
   for (const field of fields) {
     const label = labelOf(field.name);
@@ -230,6 +307,21 @@ export function callerDetailsFromFields(
       if (!out.email && EMAIL_PATTERN.test(email) && email.length <= 255) {
         out.email = email;
       }
+      continue;
+    }
+    if (/\b(sex|gender|spayed|neutered|fixed)\b/.test(label)) {
+      // Sex and spay/neuter may come as one answer or as two fields.
+      if (/\b(sex|gender)\b/.test(label)) sexAnswers.push(value);
+      else {
+        const fixed = parseYesNo(value);
+        sexAnswers.push(
+          fixed === true ? "fixed" : fixed === false ? "intact" : value,
+        );
+      }
+      continue;
+    }
+    if (/\b(age|old|birth|born|dob)\b/.test(label)) {
+      out.petDob ??= petDobFromAge(value);
       continue;
     }
     if (/\b(pet|animal|patient|dog|cat)\b/.test(label)) {
@@ -274,7 +366,11 @@ export function callerDetailsFromFields(
       continue;
     }
     if (/\b(address|street|city|zip|postal)\b/.test(label)) {
-      addressParts.push(value);
+      // Agents often repeat the city or ZIP in a second field.
+      const lower = value.toLowerCase();
+      if (!addressParts.some((part) => part.toLowerCase().includes(lower))) {
+        addressParts.push(value);
+      }
       continue;
     }
     if (
@@ -292,7 +388,31 @@ export function callerDetailsFromFields(
     out.lastName ??= split.lastName;
   }
   if (addressParts.length) out.address = addressParts.join(", ").slice(0, 500);
+  if (sexAnswers.length) out.petSex = petSexFromText(sexAnswers.join(" "));
   return out;
+}
+
+/**
+ * Callers asked for their last name often say their whole name, so the agent
+ * records e.g. first "Sam", last "Sam Rivera". Drop the repeated first
+ * name, and split a full name given as the first name.
+ */
+export function tidyCallerName(details: CallerDetails): CallerDetails {
+  let { firstName, lastName } = details;
+  if (firstName && !lastName && firstName.includes(" ")) {
+    const split = splitFullName(firstName);
+    firstName = split.firstName;
+    lastName = split.lastName;
+  }
+  if (firstName && lastName) {
+    const first = firstName.toLowerCase();
+    const last = lastName.toLowerCase();
+    if (last === first) lastName = null;
+    else if (last.startsWith(`${first} `)) {
+      lastName = lastName.slice(firstName.length).trim() || null;
+    }
+  }
+  return { ...details, firstName, lastName };
 }
 
 const extractedSchema = z.object({
@@ -303,6 +423,8 @@ const extractedSchema = z.object({
   petName: z.string().nullable().optional(),
   petSpecies: z.string().nullable().optional(),
   petBreed: z.string().nullable().optional(),
+  petSex: z.string().nullable().optional(),
+  petAge: z.string().nullable().optional(),
   reason: z.string().nullable().optional(),
   smsConsent: z.enum(["yes", "no", "unknown"]).nullable().optional(),
 });
@@ -329,7 +451,7 @@ async function callerDetailsFromSummary(
       model: configuredModel(),
       system:
         "You read notes from a phone call to a veterinary practice and copy out the caller's details. Use only what the notes state; never guess or invent. Use null for anything not stated. smsConsent is yes only if the notes say the caller agreed to receive text messages, no only if they declined, otherwise unknown. Reply with one JSON object and nothing else.",
-      prompt: `Call notes:\n${text}\n\nReturn JSON with keys: callerFirstName, callerLastName, email, address, petName, petSpecies (dog, cat, or other animal word), petBreed, reason, smsConsent.`,
+      prompt: `Call notes:\n${text}\n\nReturn JSON with keys: callerFirstName, callerLastName, email, address, petName, petSpecies (dog, cat, or other animal word), petBreed, petSex (e.g. female spayed), petAge (e.g. 10 years), reason, smsConsent.`,
       maxOutputTokens: 400,
     });
     const match = /\{[\s\S]*\}/.exec(result.text);
@@ -354,6 +476,8 @@ async function callerDetailsFromSummary(
         ? (speciesFromText(value.petSpecies) ?? "other")
         : null,
       petBreed: clean(value.petBreed, 128),
+      petSex: petSexFromText(value.petSex),
+      petDob: petDobFromAge(value.petAge),
       reason: clean(value.reason, 500),
       smsConsent:
         value.smsConsent === "yes"
@@ -554,6 +678,85 @@ async function applySpokenSmsConsentInTransaction(
   return "granted";
 }
 
+async function attachCallToExistingClientInTransaction(
+  tx: Database,
+  opts: {
+    practiceId: string;
+    locationId: string | null;
+    client: { id: string; phone: string | null };
+    phone: string;
+    call: QuoCallSummaryForClients;
+    details: CallerDetails;
+  },
+): Promise<"granted" | "revoked" | "unchanged"> {
+  const { practiceId, client, phone, call, details } = opts;
+  let clientPhone = client.phone;
+  if (!normalizeE164(clientPhone)) {
+    await tx
+      .update(clients)
+      .set({ phone: formatPhone(phone) })
+      .where(
+        and(eq(clients.id, client.id), eq(clients.practiceId, practiceId)),
+      );
+    clientPhone = phone;
+  }
+
+  if (details.petName) {
+    const [samePet] = await tx
+      .select({ id: patients.id })
+      .from(patients)
+      .where(
+        and(
+          eq(patients.practiceId, practiceId),
+          eq(patients.clientId, client.id),
+          isNull(patients.deletedAt),
+          sql`lower(${patients.name}) = ${details.petName.toLowerCase()}`,
+        ),
+      )
+      .limit(1);
+    if (!samePet) {
+      await tx
+        .insert(patients)
+        .values({
+          practiceId,
+          clientId: client.id,
+          name: details.petName,
+          species: (details.petSpecies ??
+            "other") as (typeof patients.$inferInsert)["species"],
+          breed: details.petBreed,
+          sex: details.petSex,
+          dob: details.petDob,
+          externalSource: QUO_CALLER_CLIENT_SOURCE,
+          externalId: `${call.callId}:pet`.slice(0, 160),
+        })
+        .onConflictDoNothing();
+    }
+  }
+
+  await tx
+    .update(communications)
+    .set({ clientId: client.id })
+    .where(
+      and(
+        eq(communications.practiceId, practiceId),
+        eq(communications.dedupeKey, `quo:summary:${call.callId}`),
+        isNull(communications.clientId),
+      ),
+    );
+
+  // Texting consent is only recorded for the number on the client's record.
+  if (normalizeE164(clientPhone) !== phone) return "unchanged";
+  return applySpokenSmsConsentInTransaction(tx, {
+    practiceId,
+    locationId: opts.locationId,
+    clientId: client.id,
+    phone,
+    callId: call.callId,
+    occurredAt: call.occurredAt,
+    details,
+  });
+}
+
 async function syncInTransaction(
   tx: Database,
   call: QuoCallSummaryForClients,
@@ -641,8 +844,13 @@ async function syncInTransaction(
 
   let possibleDuplicateName: string | null = null;
   if (details.email) {
-    const [sameEmail] = await tx
-      .select({ firstName: clients.firstName, lastName: clients.lastName })
+    const sameEmail = await tx
+      .select({
+        id: clients.id,
+        firstName: clients.firstName,
+        lastName: clients.lastName,
+        phone: clients.phone,
+      })
       .from(clients)
       .where(
         and(
@@ -651,9 +859,22 @@ async function syncInTransaction(
           sql`lower(${clients.email}) = ${details.email}`,
         ),
       )
-      .limit(1);
-    if (sameEmail) {
-      possibleDuplicateName = `${sameEmail.firstName} ${sameEmail.lastName}`;
+      .limit(2);
+    if (sameEmail.length === 1) {
+      // A known client calling from a number not on file: never a second
+      // client. Fill in what's missing on the existing record instead.
+      const consent = await attachCallToExistingClientInTransaction(tx, {
+        practiceId,
+        locationId,
+        client: sameEmail[0]!,
+        phone,
+        call,
+        details,
+      });
+      return { outcome: "existing_client", consent };
+    }
+    if (sameEmail.length > 1) {
+      possibleDuplicateName = `${sameEmail[0]!.firstName} ${sameEmail[0]!.lastName}`;
     }
   }
 
@@ -699,6 +920,8 @@ async function syncInTransaction(
       species: (details.petSpecies ??
         "other") as (typeof patients.$inferInsert)["species"],
       breed: details.petBreed,
+      sex: details.petSex,
+      dob: details.petDob,
       externalSource: QUO_CALLER_CLIENT_SOURCE,
       externalId: `${phone}:pet`,
     });
@@ -761,8 +984,8 @@ export async function syncQuoCallerToClients(
     ) {
       parsed = merge(parsed, await callerDetailsFromSummary(call));
     }
-    details = parsed;
-    return parsed;
+    details = tidyCallerName(parsed);
+    return details;
   };
   try {
     // The AI read (if any) happens before the transaction so no lock is held
