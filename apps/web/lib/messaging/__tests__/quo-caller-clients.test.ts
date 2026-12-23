@@ -34,6 +34,7 @@ describe("callerDetailsFromFields", () => {
       petSex: null,
       petDob: null,
       reason: "Acupuncture for back pain",
+      otherPhone: null,
       smsConsent: true,
       smsConsentAnswer: "Yes, that's fine",
     });
@@ -131,6 +132,7 @@ describe("describeNewCallerClient", () => {
         petSex: null,
         petDob: null,
         reason: null,
+        otherPhone: "+18135550199",
         smsConsent: true,
         smsConsentAnswer: "Yes",
       },
@@ -144,6 +146,7 @@ describe("describeNewCallerClient", () => {
     expect(text).toContain("Phone: (813) 555-0123");
     expect(text).toContain("Pet: Biscuit (Beagle canine)");
     expect(text).toContain("OK to text: Yes, agreed on the call");
+    expect(text).toContain("Number they asked us to use: (813) 555-0199");
     expect(text).toContain("- Caller wants a house call.");
     expect(text).toContain(
       "Open the client: https://app.example.test/clients/abc",
@@ -200,5 +203,19 @@ describe("pet sex and age", () => {
     expect(petDobFromAge("8 months old", now)).toBe("2026-04-23");
     expect(petDobFromAge("two and a half", now)).toBe("2024-06-23");
     expect(petDobFromAge("not sure", now)).toBeNull();
+  });
+});
+
+describe("is this your number", () => {
+  it("keeps a different number and ignores a yes", () => {
+    expect(
+      callerDetailsFromFields([
+        { name: "Is this your number", value: "No, use 813-555-0199" },
+      ]).otherPhone,
+    ).toBe("+18135550199");
+    expect(
+      callerDetailsFromFields([{ name: "Is this your number", value: "Yes" }])
+        .otherPhone,
+    ).toBeNull();
   });
 });
