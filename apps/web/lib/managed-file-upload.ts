@@ -71,7 +71,7 @@ export type ManagedUploadReservationInput = {
   checksumSha256: string;
   category: ManagedUploadCategory;
   source: string;
-  entityType: "practice" | "patient";
+  entityType: "practice" | "patient" | "communication";
   entityId: string;
   patientId?: string | null;
   appointmentId?: string | null;

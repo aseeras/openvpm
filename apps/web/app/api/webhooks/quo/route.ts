@@ -21,6 +21,11 @@ import {
   projectSmsProviderEvent,
 } from "@/lib/messaging/sms-provider-events";
 import { replyToInboundTextLater } from "@/lib/texting-assistant/assistant";
+import {
+  saveTextedMedia,
+  TEXTED_MEDIA_PENDING_TEXT,
+  textedMediaFromQuo,
+} from "@/lib/messaging/quo-media";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -169,9 +174,10 @@ export async function POST(request: Request) {
     // those are not client texts.
     if (!fromPhone) return ok();
     const hasMedia = Array.isArray(resource.media) && resource.media.length > 0;
+    const media = textedMediaFromQuo(resource.media);
     const text =
       str(resource.text)?.slice(0, 1_600) ??
-      (hasMedia ? "(Sent a photo or attachment. Open it in Quo.)" : null);
+      (hasMedia ? TEXTED_MEDIA_PENDING_TEXT : null);
     if (!text) return ok();
 
     const classification = classifyInboundSms(text);
@@ -197,6 +203,15 @@ export async function POST(request: Request) {
       const dedupeKey = inboundSmsDedupeKey("quo", providerMessageId);
       if (classification === "other" && dedupeKey) {
         after(() => replyToInboundTextLater({ dedupeKey }));
+      }
+      // Photos and files the client texted are saved for the Inbox, where
+      // staff add them to the right pet's chart.
+      if (dedupeKey && media.length > 0) {
+        after(() =>
+          saveTextedMedia({ dedupeKey, providerMessageId, media }).catch(() =>
+            console.error("[quo] texted media save failed"),
+          ),
+        );
       }
     }
     return ok();

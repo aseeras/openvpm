@@ -18,6 +18,8 @@ const CAPABILITY_PATH_PREFIXES = [
   "/api/treatment-plan",
   "/shared-records",
   "/api/shared-records",
+  "/send-records",
+  "/api/send-records",
 ];
 
 const PUBLIC_PATH_PREFIXES = [
@@ -37,6 +39,7 @@ const PUBLIC_PATH_PREFIXES = [
   "/portal",
   "/register",
   "/reset-password",
+  "/send-records",
   "/shared-records",
   "/sign",
   "/sms",

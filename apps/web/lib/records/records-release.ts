@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import {
   RECORDS_RELEASE_PATH,
+  RECORDS_REQUEST_PATH,
   RECORDS_RELEASE_TOKEN_PATTERN,
 } from "./records-release-policy";
 
@@ -31,4 +32,15 @@ export function hashRecordsReleaseToken(token: string): string {
 
 export function recordsReleaseUrl(baseUrl: string, token: string): string {
   return `${baseUrl.replace(/\/+$/, "")}${RECORDS_RELEASE_PATH}/${token}`;
+}
+
+export function hashRecordsRequestToken(token: string): string {
+  return createHash("sha256")
+    .update("openvpm:records-request:v1:")
+    .update(token)
+    .digest("hex");
+}
+
+export function recordsRequestUrl(baseUrl: string, token: string): string {
+  return `${baseUrl.replace(/\/+$/, "")}${RECORDS_REQUEST_PATH}/${token}`;
 }
