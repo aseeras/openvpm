@@ -173,6 +173,50 @@ describeWithPostgres("new callers become clients", () => {
       expect(after?.smsConsent).toBe(false);
       expect(sendEmail).toHaveBeenCalledTimes(1);
 
+      // A known client (same email) calling from a number not on file is
+      // not created again: the phone and the new pet go on their record.
+      const [known] = await db
+        .insert(clients)
+        .values({
+          practiceId,
+          firstName: "Sam",
+          lastName: "Rivera",
+          email: "known@example.test",
+        })
+        .returning({ id: clients.id });
+      expect(
+        await syncQuoCallerToClients({
+          ...call,
+          callId: `${callId}5`,
+          externalPhone: "+16305550142",
+          details: [
+            { name: "First name", value: "Sam" },
+            { name: "Last name", value: "Sam Rivera" },
+            { name: "Email", value: "Known@Example.test" },
+            { name: "Pet name", value: "Pepper" },
+            { name: "Pet type", value: "Dog" },
+            { name: "Pet sex", value: "male, neutered" },
+            { name: "Pet age", value: "3 years" },
+            { name: "OK to text", value: "Yes" },
+          ],
+        }),
+      ).toEqual({ outcome: "existing_client", consent: "granted" });
+      const knownRows = await db
+        .select({ id: clients.id, phone: clients.phone })
+        .from(clients)
+        .where(
+          and(
+            eq(clients.practiceId, practiceId),
+            eq(clients.firstName, "Sam"),
+          ),
+        );
+      expect(knownRows).toEqual([{ id: known!.id, phone: "(630) 555-0142" }]);
+      const knownPets = await db
+        .select({ name: patients.name, sex: patients.sex })
+        .from(patients)
+        .where(eq(patients.clientId, known!.id));
+      expect(knownPets).toEqual([{ name: "Pepper", sex: "male_neutered" }]);
+
       // Without a name nothing is created.
       expect(
         (

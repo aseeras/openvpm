@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  petDobFromAge,
+  petSexFromText,
+  tidyCallerName,
   callerClientsEnabled,
   callerDetailsFromFields,
   describeNewCallerClient,
@@ -28,6 +31,8 @@ describe("callerDetailsFromFields", () => {
       petName: "Biscuit",
       petSpecies: "canine",
       petBreed: "Beagle",
+      petSex: null,
+      petDob: null,
       reason: "Acupuncture for back pain",
       smsConsent: true,
       smsConsentAnswer: "Yes, that's fine",
@@ -123,6 +128,8 @@ describe("describeNewCallerClient", () => {
         petName: "Biscuit",
         petSpecies: "canine",
         petBreed: "Beagle",
+        petSex: null,
+        petDob: null,
         reason: null,
         smsConsent: true,
         smsConsentAnswer: "Yes",
@@ -141,5 +148,57 @@ describe("describeNewCallerClient", () => {
     expect(text).toContain(
       "Open the client: https://app.example.test/clients/abc",
     );
+  });
+});
+
+describe("doubled names and addresses", () => {
+  it("drops a first name repeated in the last name", () => {
+    const fields = callerDetailsFromFields([
+      { name: "First name", value: "Sam" },
+      { name: "Last name", value: "Sam Rivera" },
+      { name: "Address", value: "12 Palm Ave" },
+      { name: "City and state", value: "Tampa, Florida 33602" },
+      { name: "ZIP code", value: "33602" },
+    ]);
+    const tidy = tidyCallerName(fields);
+    expect([tidy.firstName, tidy.lastName]).toEqual(["Sam", "Rivera"]);
+    expect(tidy.address).toBe("12 Palm Ave, Tampa, Florida 33602");
+  });
+
+  it("splits a full name given as the first name", () => {
+    const tidy = tidyCallerName(
+      callerDetailsFromFields([{ name: "First name", value: "Jane Smith" }]),
+    );
+    expect([tidy.firstName, tidy.lastName]).toEqual(["Jane", "Smith"]);
+  });
+});
+
+describe("pet sex and age", () => {
+  it.each([
+    ["Female, spayed", "female_spayed"],
+    ["male", "male"],
+    ["He is neutered", "male_neutered"],
+    ["girl, not spayed", "female"],
+    ["not sure", null],
+  ])("%s → %s", (input, expected) => {
+    expect(petSexFromText(input)).toBe(expected);
+  });
+
+  it("reads sex and spay/neuter from separate fields", () => {
+    const details = callerDetailsFromFields([
+      { name: "Pet sex", value: "Female" },
+      { name: "Spayed or neutered?", value: "Yes" },
+      { name: "Pet age", value: "10 years old" },
+    ]);
+    expect(details.petSex).toBe("female_spayed");
+    expect(details.petDob).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it("estimates a birth date from the age", () => {
+    const now = new Date("2026-12-23T12:00:00Z");
+    expect(petDobFromAge("10 years", now)).toBe("2016-12-23");
+    expect(petDobFromAge("8 months old", now)).toBe("2026-04-23");
+    expect(petDobFromAge("two and a half", now)).toBe("2024-06-23");
+    expect(petDobFromAge("not sure", now)).toBeNull();
   });
 });

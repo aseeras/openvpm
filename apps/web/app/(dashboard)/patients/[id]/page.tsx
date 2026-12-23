@@ -1064,14 +1064,18 @@ export default function PatientDetailPage() {
                 />
               </div>
               <p className="text-sm text-muted-foreground">
-                {patient.species &&
-                  patient.species.charAt(0).toUpperCase() +
-                    patient.species.slice(1)}
-                {patient.breed ? ` \u00B7 ${patient.breed}` : ""}
-                {" \u00B7 "}
-                {calculateAge(patient.dob)}
-                {" \u00B7 "}
-                {formatSex(patient.sex)}
+                {[
+                  patient.species &&
+                    patient.species.charAt(0).toUpperCase() +
+                      patient.species.slice(1),
+                  patient.breed,
+                  // Say which detail is missing, so two blanks don't read
+                  // as "Unknown · Unknown".
+                  patient.dob ? calculateAge(patient.dob) : "Age unknown",
+                  patient.sex ? formatSex(patient.sex) : "Sex unknown",
+                ]
+                  .filter(Boolean)
+                  .join(" \u00B7 ")}
               </p>
               <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
                 {patient.color && <span>Color: {patient.color}</span>}
