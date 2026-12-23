@@ -314,11 +314,7 @@ function chartFileKindLabel(file: {
 }): string {
   if (file.category === "lab-results") return "Lab report";
   const kind = patientFileKind(file);
-  return kind === "consent"
-    ? "Signed consent"
-    : kind === "photo"
-      ? "Photo"
-      : "Document";
+  return kind === "consent" ? "Signed consent" : kind === "photo" ? "Photo" : "Document";
 }
 
 function PatientDetailErrorPanel({ message }: { message: string }) {
@@ -893,7 +889,8 @@ export default function PatientDetailPage() {
           })),
         ...soapNotes
           .filter(
-            (note) => note.status === "finalized" && Boolean(note.correctionId),
+            (note) =>
+              note.status === "finalized" && Boolean(note.correctionId),
           )
           .map((note) => ({
             recordLabel: `SOAP note dated ${formatClinicalDate(
@@ -909,7 +906,8 @@ export default function PatientDetailPage() {
             replacementLabel: note.replacementSoapNoteId
               ? (() => {
                   const replacement = soapNotes.find(
-                    (candidate) => candidate.id === note.replacementSoapNoteId,
+                    (candidate) =>
+                      candidate.id === note.replacementSoapNoteId,
                   );
                   return replacement
                     ? `SOAP note dated ${formatClinicalDate(
@@ -2193,83 +2191,79 @@ function VitalsTab({
               <tbody>
                 {vitals.map((v) => (
                   <Fragment key={v.id}>
+                  <tr
+                    className={cn(
+                      "border-b border-border last:border-0",
+                      v.notes && "border-b-0",
+                      v.correctionId && "bg-destructive/5",
+                    )}
+                  >
+                    <td className="px-3 py-2">
+                      {formatClinicalDateTime(v.recordedAt, timeZone, "—")}
+                    </td>
+                    <td className="px-3 py-2">
+                      {formatClinicalTemperature(
+                        v.temperatureC,
+                        measurementSystem,
+                      )}
+                    </td>
+                    <td className="px-3 py-2">{v.heartRateBpm ?? "—"}</td>
+                    <td className="px-3 py-2">{v.respiratoryRateBpm ?? "—"}</td>
+                    <td className="px-3 py-2">
+                      {formatClinicalWeight(v.weightKg, measurementSystem)}
+                    </td>
+                    <td className="px-3 py-2">
+                      {v.bodyConditionScore !== null ? (
+                        <>
+                          {v.bodyConditionScore} / {v.bodyConditionScale}
+                        </>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td className="px-3 py-2">{v.painScore ?? "—"}</td>
+                    <td className="min-w-64 px-3 py-2">
+                      <ClinicalCorrectionControl
+                        correction={
+                          v.correctionId && v.correctionReason && v.correctedAt
+                            ? {
+                                id: v.correctionId,
+                                reason: v.correctionReason,
+                                correctedAt: v.correctedAt,
+                                correctedByName: v.correctedByName,
+                              }
+                            : null
+                        }
+                        canCorrect={canCorrectClinicalRecords}
+                        isPending={
+                          correctVital.isPending &&
+                          correctVital.variables?.recordId === v.id
+                        }
+                        onCorrect={(reason) =>
+                          correctVital.mutateAsync({
+                            patientId,
+                            recordId: v.id,
+                            reason,
+                          })
+                        }
+                      />
+                    </td>
+                  </tr>
+                  {v.notes && (
                     <tr
                       className={cn(
                         "border-b border-border last:border-0",
-                        v.notes && "border-b-0",
                         v.correctionId && "bg-destructive/5",
                       )}
                     >
-                      <td className="px-3 py-2">
-                        {formatClinicalDateTime(v.recordedAt, timeZone, "—")}
-                      </td>
-                      <td className="px-3 py-2">
-                        {formatClinicalTemperature(
-                          v.temperatureC,
-                          measurementSystem,
-                        )}
-                      </td>
-                      <td className="px-3 py-2">{v.heartRateBpm ?? "—"}</td>
-                      <td className="px-3 py-2">
-                        {v.respiratoryRateBpm ?? "—"}
-                      </td>
-                      <td className="px-3 py-2">
-                        {formatClinicalWeight(v.weightKg, measurementSystem)}
-                      </td>
-                      <td className="px-3 py-2">
-                        {v.bodyConditionScore !== null ? (
-                          <>
-                            {v.bodyConditionScore} / {v.bodyConditionScale}
-                          </>
-                        ) : (
-                          "—"
-                        )}
-                      </td>
-                      <td className="px-3 py-2">{v.painScore ?? "—"}</td>
-                      <td className="min-w-64 px-3 py-2">
-                        <ClinicalCorrectionControl
-                          correction={
-                            v.correctionId &&
-                            v.correctionReason &&
-                            v.correctedAt
-                              ? {
-                                  id: v.correctionId,
-                                  reason: v.correctionReason,
-                                  correctedAt: v.correctedAt,
-                                  correctedByName: v.correctedByName,
-                                }
-                              : null
-                          }
-                          canCorrect={canCorrectClinicalRecords}
-                          isPending={
-                            correctVital.isPending &&
-                            correctVital.variables?.recordId === v.id
-                          }
-                          onCorrect={(reason) =>
-                            correctVital.mutateAsync({
-                              patientId,
-                              recordId: v.id,
-                              reason,
-                            })
-                          }
-                        />
+                      <td
+                        colSpan={8}
+                        className="whitespace-pre-line px-3 pb-3 pt-0 text-xs text-muted-foreground"
+                      >
+                        {v.notes}
                       </td>
                     </tr>
-                    {v.notes && (
-                      <tr
-                        className={cn(
-                          "border-b border-border last:border-0",
-                          v.correctionId && "bg-destructive/5",
-                        )}
-                      >
-                        <td
-                          colSpan={8}
-                          className="whitespace-pre-line px-3 pb-3 pt-0 text-xs text-muted-foreground"
-                        >
-                          {v.notes}
-                        </td>
-                      </tr>
-                    )}
+                  )}
                   </Fragment>
                 ))}
               </tbody>
@@ -3364,16 +3358,14 @@ function PatientFileRows({
 }) {
   const { data: session } = useSession();
   const role = session?.user?.role;
-  const canReviewEko =
-    role === "admin" || role === "veterinarian" || role === "technician";
+  const canReviewEko = role === "admin" || role === "veterinarian" || role === "technician";
   const canSaveEko = role === "admin" || role === "veterinarian";
   const [reviewing, setReviewing] = useState<string | null>(null);
   return (
     <ul className="divide-y divide-border">
       {files.map((file) => {
         const ekoReport = patientFileIsEkoReport(file);
-        const ekoReviewed =
-          file.documentType === EKO_REPORT_REVIEWED_DOCUMENT_TYPE;
+        const ekoReviewed = file.documentType === EKO_REPORT_REVIEWED_DOCUMENT_TYPE;
         return (
           <li key={file.id} className="py-2.5">
             <div className="flex flex-wrap items-center gap-3">
@@ -3407,10 +3399,7 @@ function PatientFileRows({
                 </p>
               </div>
               {patientFileIsAudio(file) ? (
-                <HeartSoundPlayer
-                  fileUrl={file.fileUrl}
-                  fileName={file.fileName}
-                />
+                <HeartSoundPlayer fileUrl={file.fileUrl} fileName={file.fileName} />
               ) : patientFileIsVideo(file) ? (
                 <GaitVideoPlayer
                   fileUrl={file.fileUrl}
@@ -3431,9 +3420,7 @@ function PatientFileRows({
               {ekoReport && !ekoReviewed && canReviewEko && (
                 <button
                   type="button"
-                  onClick={() =>
-                    setReviewing(reviewing === file.id ? null : file.id)
-                  }
+                  onClick={() => setReviewing(reviewing === file.id ? null : file.id)}
                   className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-primary hover:underline"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
@@ -3531,11 +3518,7 @@ function VisitDocuments({
         </div>
       )}
       {documents.length > 0 && (
-        <PatientFileRows
-          files={documents}
-          timeZone={timeZone}
-          patientId={patientId}
-        />
+        <PatientFileRows files={documents} timeZone={timeZone} patientId={patientId} />
       )}
     </div>
   );
@@ -3650,11 +3633,7 @@ function DocumentsTab({
           )}
           {documents.length > 0 && (
             <div className="rounded-lg border border-border bg-card px-4 py-2">
-              <PatientFileRows
-                files={documents}
-                timeZone={timeZone}
-                patientId={patientId}
-              />
+              <PatientFileRows files={documents} timeZone={timeZone} patientId={patientId} />
             </div>
           )}
         </div>
