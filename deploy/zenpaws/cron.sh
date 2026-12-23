@@ -49,6 +49,11 @@ UNIT
 # the clinic's chosen hour, and only to people turned on in the app.
 install_job morning-briefing '*-*-* *:05:00'
 
+# Visit follow-ups: hourly; does nothing until turned on in Settings >
+# Messaging > Visit follow-ups, and only sends 10 AM to 7 PM clinic time.
+install_job visit-follow-ups '*-*-* *:20:00'
+
 systemctl daemon-reload
 systemctl enable --now zenpaws-cron-morning-briefing.timer >/dev/null
-echo "scheduled jobs: morning-briefing (hourly at :05)"
+systemctl enable --now zenpaws-cron-visit-follow-ups.timer >/dev/null
+echo "scheduled jobs: morning-briefing (hourly at :05), visit-follow-ups (hourly at :20)"

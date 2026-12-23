@@ -309,6 +309,16 @@ export async function POST(request: Request) {
               : "";
         return name && text ? [{ name, value: text }] : [];
       })
+      // When several of the agent's jobs run on one call, each reports the
+      // same answers; keep one copy of each.
+      .filter(
+        (detail, index, all) =>
+          all.findIndex(
+            (other) =>
+              other.name.toLowerCase() === detail.name.toLowerCase() &&
+              other.value.toLowerCase() === detail.value.toLowerCase(),
+          ) === index,
+      )
       .slice(0, 40);
     if (
       summary.length === 0 &&

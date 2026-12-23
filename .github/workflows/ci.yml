@@ -280,6 +280,14 @@ jobs:
           QUO_CALLER_CLIENTS_DB_INTEGRATION: "1"
         run: pnpm --filter @openpims/web exec vitest run lib/messaging/__tests__/quo-caller-clients.integration.test.ts
 
+      # Visit follow-ups run hourly. Prove against real PostgreSQL that each
+      # one is drafted or sent once per visit, deceased pets are skipped, and
+      # a review request goes out on its own only after a happy reply.
+      - name: Execute visit follow-up SQL
+        env:
+          VISIT_FOLLOW_UPS_DB_INTEGRATION: "1"
+        run: pnpm --filter @openpims/web exec vitest run lib/visit-follow-ups/__tests__/sweep.integration.test.ts
+
       - name: Prove tenant/RLS pool-reuse isolation
         run: pnpm --filter @openpims/db db:rls:test
 

@@ -244,6 +244,8 @@ export async function sendClinicText(opts: {
   dedupeKey: string;
   draftId?: string;
   sourceId: string;
+  /** SMS ledger source; defaults to the texting assistant. */
+  source?: string;
 }): Promise<{ status: "sent" | "duplicate" | "failed"; error?: string }> {
   const content = opts.body.trim().slice(0, MAX_REPLY_LENGTH);
   const claim = await withDurableSmsCommunication(
@@ -301,7 +303,7 @@ export async function sendClinicText(opts: {
     locationId: await messagingLocationId(opts.practiceId),
     clientId: opts.clientId ?? undefined,
     communicationId: claim.id,
-    source: "texting_assistant",
+    source: opts.source ?? "texting_assistant",
     sourceId: opts.sourceId,
     idempotencyKey: claim.dedupeKey ?? opts.dedupeKey,
   });
