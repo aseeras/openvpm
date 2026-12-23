@@ -44,6 +44,15 @@ export const PORTAL_RECORD_SOURCE_PREFIX = "portal:";
 export const FOOD_PHOTO_DOCUMENT_TYPE = "food_photo";
 /** Source prefix for files sent from a phone through a QR capture link. */
 export const CAPTURE_SOURCE_PREFIX = "capture:";
+/** Records another clinic uploaded through a records request link. */
+export const RECORDS_REQUEST_SOURCE_PREFIX = "records-request:";
+/** A photo or file a client texted to the clinic's number. The text
+ * message's id follows the prefix, and stays after the file is charted. */
+export const TEXTED_FILE_SOURCE_PREFIX = "text-message:";
+
+export function textedFileSource(communicationId: string): string {
+  return `${TEXTED_FILE_SOURCE_PREFIX}${communicationId}`;
+}
 
 /** Source written for files imported from the Eko Vet+ stethoscope app. */
 export const EKO_VET_SOURCE = "eko_vet";
@@ -146,6 +155,12 @@ export function patientFileDescription(file: {
   }
   if (file.source?.startsWith(CAPTURE_SOURCE_PREFIX) && file.category === "documents") {
     return `${what} · Phone capture`;
+  }
+  if (file.source?.startsWith(RECORDS_REQUEST_SOURCE_PREFIX)) {
+    return `${what} · Sent by the previous clinic`;
+  }
+  if (file.source?.startsWith(TEXTED_FILE_SOURCE_PREFIX)) {
+    return `${what} · Texted by owner`;
   }
   return what;
 }

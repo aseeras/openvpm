@@ -28,3 +28,14 @@ export function recordsReleaseState(
 export function uniqueFileIds(fileIds: readonly string[]): string[] {
   return [...new Set(fileIds)];
 }
+
+/**
+ * Asking the pet's previous veterinarian for its records: the other clinic
+ * gets a link to upload files straight into the chart.
+ */
+export const RECORDS_REQUEST_CONSENT_SLUG = "records-request";
+export const RECORDS_REQUEST_TTL_DAYS = 30;
+export const RECORDS_REQUEST_TTL_MS =
+  RECORDS_REQUEST_TTL_DAYS * 24 * 60 * 60 * 1000;
+export const RECORDS_REQUEST_PATH = "/send-records";
+export { RECORDS_REQUEST_SOURCE_PREFIX } from "./file-kinds";

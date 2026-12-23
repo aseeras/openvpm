@@ -1,15 +1,19 @@
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@openpims/db/client";
 import {
   clients,
+  consentRequests,
   files,
   patients,
   practices,
   recordsReleases,
+  recordsRequests,
 } from "@openpims/db";
 import { withSystem } from "@/lib/tenant-db";
 import {
+  RECORDS_REQUEST_SOURCE_PREFIX,
   hashRecordsReleaseToken,
+  hashRecordsRequestToken,
   isRecordsReleaseTokenShape,
   recordsReleaseState,
 } from "@/lib/records/records-release";
@@ -123,5 +127,118 @@ export async function recordSharedRecordsOpen(releaseId: string, now = new Date(
         openCount: sql`${recordsReleases.openCount} + 1`,
       })
       .where(eq(recordsReleases.id, releaseId)),
+  ).catch(() => {});
+}
+
+export type OpenRecordsRequest = NonNullable<
+  Awaited<ReturnType<typeof findRecordsRequest>>
+>;
+
+/**
+ * Resolve a records-request upload link. Null for any token that is
+ * malformed, unknown, never emailed, stopped, expired, or whose practice or
+ * patient is gone. Includes the files already uploaded through it.
+ */
+export async function findRecordsRequest(token: string, now = new Date()) {
+  if (!isRecordsReleaseTokenShape(token)) return null;
+  return withSystem(db, async (tx) => {
+    const [request] = await tx
+      .select({
+        id: recordsRequests.id,
+        practiceId: recordsRequests.practiceId,
+        patientId: recordsRequests.patientId,
+        recipientName: recordsRequests.recipientName,
+        message: recordsRequests.message,
+        createdAt: recordsRequests.createdAt,
+        expiresAt: recordsRequests.expiresAt,
+        revokedAt: recordsRequests.revokedAt,
+        consentFileId: consentRequests.fileId,
+        consentSignerName: consentRequests.signerName,
+        consentSignedAt: consentRequests.signedAt,
+        practiceName: practices.name,
+        practicePhone: practices.phone,
+        practiceEmail: practices.email,
+        practiceTimezone: practices.timezone,
+        patientName: patients.name,
+        patientSpecies: patients.species,
+        patientBreed: patients.breed,
+        patientDob: patients.dob,
+        clientId: clients.id,
+        clientFirstName: clients.firstName,
+        clientLastName: clients.lastName,
+      })
+      .from(recordsRequests)
+      .innerJoin(
+        practices,
+        and(
+          eq(practices.id, recordsRequests.practiceId),
+          isNull(practices.deletedAt),
+        ),
+      )
+      .innerJoin(
+        patients,
+        and(
+          eq(patients.id, recordsRequests.patientId),
+          eq(patients.practiceId, recordsRequests.practiceId),
+          isNull(patients.deletedAt),
+        ),
+      )
+      .innerJoin(
+        clients,
+        and(
+          eq(clients.id, patients.clientId),
+          eq(clients.practiceId, recordsRequests.practiceId),
+        ),
+      )
+      .innerJoin(
+        consentRequests,
+        and(
+          eq(consentRequests.id, recordsRequests.consentRequestId),
+          eq(consentRequests.practiceId, recordsRequests.practiceId),
+          eq(consentRequests.status, "signed"),
+          isNull(consentRequests.deletedAt),
+        ),
+      )
+      .where(
+        and(
+          eq(recordsRequests.tokenHash, hashRecordsRequestToken(token)),
+          eq(recordsRequests.emailStatus, "sent"),
+          isNull(recordsRequests.deletedAt),
+        ),
+      )
+      .limit(1);
+    if (!request || recordsReleaseState(request, now) !== "active") {
+      return null;
+    }
+    const uploaded = await tx
+      .select({
+        id: files.id,
+        fileName: files.fileName,
+        createdAt: files.createdAt,
+      })
+      .from(files)
+      .where(
+        and(
+          eq(files.practiceId, request.practiceId),
+          eq(files.patientId, request.patientId),
+          eq(files.source, `${RECORDS_REQUEST_SOURCE_PREFIX}${request.id}`),
+          eq(files.storageStatus, "available"),
+          isNull(files.deletedAt),
+        ),
+      )
+      .orderBy(asc(files.createdAt))
+      .limit(200);
+    return { ...request, uploaded };
+  });
+}
+
+export async function recordRecordsRequestOpen(requestId: string, now = new Date()) {
+  await withSystem(db, (tx) =>
+    tx
+      .update(recordsRequests)
+      .set({
+        firstOpenedAt: sql`coalesce(${recordsRequests.firstOpenedAt}, ${now.toISOString()}::timestamptz)`,
+      })
+      .where(eq(recordsRequests.id, requestId)),
   ).catch(() => {});
 }

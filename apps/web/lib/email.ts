@@ -570,6 +570,56 @@ export async function sendRecordsReleaseEmail(data: {
 }
 
 // ---------------------------------------------------------------------------
+// Records request (ask a previous veterinarian to upload a pet's records)
+// ---------------------------------------------------------------------------
+
+export async function sendRecordsRequestEmail(data: {
+  to: string;
+  recipientName: string;
+  patientName: string;
+  patientDescription?: string | null;
+  clientName: string;
+  practiceName: string;
+  practicePhone?: string;
+  practiceEmail?: string;
+  senderName?: string | null;
+  message?: string | null;
+  expiresOn: string;
+  uploadUrl: string;
+  idempotencyKey?: string;
+}): Promise<{ success: boolean; id?: string; error?: string }> {
+  const practice = escapeEmailHtml(data.practiceName);
+  const pet = escapeEmailHtml(data.patientName);
+  const body = `
+    <p style="margin:0 0 16px;color:#111827;font-size:15px;line-height:1.6;">Hello ${escapeEmailHtml(data.recipientName)},</p>
+    <p style="margin:0 0 8px;color:#111827;font-size:15px;line-height:1.6;">${practice} is now caring for <strong>${pet}</strong>${data.patientDescription ? ` (${escapeEmailHtml(data.patientDescription)})` : ""}, owned by ${escapeEmailHtml(data.clientName)}. With the owner's signed permission, we're asking for a copy of ${pet}'s medical records: exam and visit notes, vaccine history, lab results, medications, and X-rays or other imaging.</p>
+    ${data.message?.trim() ? `<p style="margin:16px 0 8px;padding:12px 16px;background:#f9fafb;border-left:3px solid #0d9488;color:#111827;font-size:15px;line-height:1.6;">${emailParagraphs(data.message)}${data.senderName ? `<br/><span style="color:#6b7280;">${escapeEmailHtml(data.senderName)}</span>` : ""}</p>` : ""}
+    <p style="margin:16px 0 8px;color:#111827;font-size:15px;line-height:1.6;">The secure page below shows the owner's signed authorization and lets you upload files (PDF, photos, DICOM X-rays, or a ZIP) directly to us. No account is needed.</p>
+    ${ctaButton("View authorization and upload records", escapeEmailHtml(data.uploadUrl))}
+    <p style="margin:0 0 8px;color:#6b7280;font-size:13px;line-height:1.6;">This link works until ${escapeEmailHtml(data.expiresOn)}. Please don't forward it.${data.practicePhone || data.practiceEmail ? ` Questions? Contact ${practice}${data.practicePhone ? ` at ${escapeEmailHtml(data.practicePhone)}` : ""}${data.practiceEmail ? `${data.practicePhone ? " or" : " at"} ${escapeEmailHtml(data.practiceEmail)}` : ""}.` : ""}</p>
+  `;
+  const html = emailLayout(
+    practice,
+    body,
+    practiceFooter({
+      practiceName: practice,
+      practicePhone: data.practicePhone
+        ? escapeEmailHtml(data.practicePhone)
+        : undefined,
+    }),
+  );
+  const result = await sendEmail({
+    to: data.to,
+    subject: `Records request for ${data.patientName} from ${data.practiceName}`,
+    html,
+    ...(data.practiceEmail ? { replyTo: data.practiceEmail } : {}),
+    redactRecipientInLogs: true,
+    ...(data.idempotencyKey ? { idempotencyKey: data.idempotencyKey } : {}),
+  });
+  return { success: result.success, id: result.id, error: result.error };
+}
+
+// ---------------------------------------------------------------------------
 // Vaccination reminder
 // ---------------------------------------------------------------------------
 
