@@ -4,6 +4,7 @@ import {
   eq,
   and,
   isNull,
+  isNotNull,
   or,
   sql,
   desc,
@@ -12,6 +13,9 @@ import {
   type SQLWrapper,
 } from "drizzle-orm";
 import { createRouter, protectedProcedure, requireRole } from "../trpc";
+import { retainedPatientHistoryPredicate } from "@/lib/records/retained-patient-history";
+
+const DELETED_CLIENTS_LIST_LIMIT = 50;
 import {
   appointmentWaitlist,
   appointments,
@@ -1222,11 +1226,109 @@ export const clientsRouter = createRouter({
       return { id: input.id, removed: true as const };
     }),
 
-  delete: protectedProcedure
+  /** Recently deleted clients an admin can bring back. */
+  listDeleted: protectedProcedure
+    .use(requireRole("admin"))
+    .query(async ({ ctx }) => {
+      return ctx.db
+        .select({
+          id: clients.id,
+          firstName: clients.firstName,
+          lastName: clients.lastName,
+          phone: clients.phone,
+          email: clients.email,
+          deletedAt: clients.deletedAt,
+        })
+        .from(clients)
+        .where(
+          and(
+            eq(clients.practiceId, ctx.practiceId),
+            activePracticePredicate(ctx.practiceId),
+            isNotNull(clients.deletedAt),
+          ),
+        )
+        .orderBy(desc(clients.deletedAt))
+        .limit(DELETED_CLIENTS_LIST_LIMIT);
+    }),
+
+  /**
+   * Bring back a deleted client, and the pets that were deleted with them
+   * (same deletion time). Records were never erased, so nothing is lost.
+   */
+  restore: protectedProcedure
     .use(requireRole("admin"))
     .input(z.object({ id: z.string().guid() }))
     .mutation(async ({ ctx, input }) => {
-      await ctx.db.transaction(async (tx) => {
+      return ctx.db.transaction(async (tx) => {
+        const [client] = await tx
+          .select({ id: clients.id, deletedAt: clients.deletedAt })
+          .from(clients)
+          .where(
+            and(
+              eq(clients.id, input.id),
+              eq(clients.practiceId, ctx.practiceId),
+              activePracticePredicate(ctx.practiceId),
+              isNotNull(clients.deletedAt),
+            ),
+          )
+          .for("update")
+          .limit(1);
+        if (!client?.deletedAt) {
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Deleted client not found",
+          });
+        }
+
+        const restoredPets = await tx
+          .update(patients)
+          .set({ deletedAt: null })
+          .where(
+            and(
+              eq(patients.clientId, client.id),
+              eq(patients.practiceId, ctx.practiceId),
+              eq(patients.deletedAt, client.deletedAt),
+            ),
+          )
+          .returning({ id: patients.id });
+
+        const [restored] = await tx
+          .update(clients)
+          .set({ deletedAt: null })
+          .where(
+            and(
+              eq(clients.id, client.id),
+              eq(clients.practiceId, ctx.practiceId),
+              isNotNull(clients.deletedAt),
+            ),
+          )
+          .returning({ id: clients.id });
+        if (!restored) {
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Deleted client not found",
+          });
+        }
+        return { id: client.id, petsRestored: restoredPets.length };
+      });
+    }),
+
+  /**
+   * Delete a client (admin only). This hides the client rather than erasing
+   * it, so it can be restored. With includePets, the client's pets are hidden
+   * too, unless a pet has visit or prescription records the practice must
+   * keep. Scheduled visits, waiting requests and open invoices block it.
+   */
+  delete: protectedProcedure
+    .use(requireRole("admin"))
+    .input(
+      z.object({
+        id: z.string().guid(),
+        includePets: z.boolean().optional().default(false),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      return await ctx.db.transaction(async (tx) => {
         const [existingClient] = await tx
           .select({ id: clients.id })
           .from(clients)
@@ -1238,6 +1340,7 @@ export const clientsRouter = createRouter({
               isNull(clients.deletedAt),
             ),
           )
+          .for("update")
           .limit(1);
 
         if (!existingClient) {
@@ -1247,8 +1350,8 @@ export const clientsRouter = createRouter({
           });
         }
 
-        const [activePatient] = await tx
-          .select({ id: patients.id })
+        const activePets = await tx
+          .select({ id: patients.id, name: patients.name })
           .from(patients)
           .where(
             and(
@@ -1257,13 +1360,39 @@ export const clientsRouter = createRouter({
               activePracticePredicate(ctx.practiceId),
               isNull(patients.deletedAt),
             ),
-          )
-          .limit(1);
+          );
 
-        if (activePatient) {
+        if (activePets.length && !input.includePets) {
           throw new TRPCError({
             code: "BAD_REQUEST",
             message: "Cannot delete a client with active patients.",
+          });
+        }
+
+        const petsWithRecords: typeof activePets = [];
+        for (const pet of activePets) {
+          const [history] = await tx
+            .select({
+              exists: retainedPatientHistoryPredicate(ctx.practiceId, pet.id),
+            })
+            .from(patients)
+            .where(
+              and(
+                eq(patients.id, pet.id),
+                eq(patients.practiceId, ctx.practiceId),
+              ),
+            )
+            .limit(1);
+          if (history?.exists) petsWithRecords.push(pet);
+        }
+        if (petsWithRecords.length) {
+          throw new TRPCError({
+            code: "PRECONDITION_FAILED",
+            message: `${petsWithRecords
+              .map((pet) => pet.name)
+              .join(", ")} ${
+              petsWithRecords.length === 1 ? "has" : "have"
+            } visit or prescription records that must be kept, so this client can't be deleted. Mark the pet inactive or deceased instead.`,
           });
         }
 
@@ -1333,9 +1462,29 @@ export const clientsRouter = createRouter({
           });
         }
 
+        // One timestamp for the client and its pets, so restore can bring
+        // back exactly the pets that were deleted together with the client.
+        const deletedAt = new Date();
+        if (activePets.length) {
+          await tx
+            .update(patients)
+            .set({ deletedAt })
+            .where(
+              and(
+                eq(patients.practiceId, ctx.practiceId),
+                eq(patients.clientId, input.id),
+                inArray(
+                  patients.id,
+                  activePets.map((pet) => pet.id),
+                ),
+                isNull(patients.deletedAt),
+              ),
+            );
+        }
+
         const [client] = await tx
           .update(clients)
-          .set({ deletedAt: new Date() })
+          .set({ deletedAt })
           .where(
             and(
               eq(clients.id, input.id),
@@ -1351,7 +1500,7 @@ export const clientsRouter = createRouter({
             message: "Client not found",
           });
         }
+        return { success: true as const, petsDeleted: activePets.length };
       });
-      return { success: true };
     }),
 });

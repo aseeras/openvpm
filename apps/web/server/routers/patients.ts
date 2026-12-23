@@ -14,6 +14,7 @@ import {
 } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
+import { retainedPatientHistoryPredicate } from "@/lib/records/retained-patient-history";
 import { createRouter, protectedProcedure, requireRole } from "../trpc";
 import {
   patients,
@@ -311,40 +312,6 @@ function activePracticePredicate(practiceId: string) {
     where ${practices.id} = ${practiceId}
       and ${practices.deletedAt} is null
   )`;
-}
-
-function retainedPatientHistoryPredicate(
-  practiceId: string,
-  patientId: string,
-) {
-  return sql<boolean>`
-    exists (
-      select 1
-      from ${prescriptionEvents}
-      where ${prescriptionEvents.practiceId} = ${practiceId}
-        and ${prescriptionEvents.patientId} = ${patientId}
-    )
-    or exists (
-      select 1
-      from ${clinicalRecordCorrections}
-      where ${clinicalRecordCorrections.practiceId} = ${practiceId}
-        and ${clinicalRecordCorrections.patientId} = ${patientId}
-    )
-    or exists (
-      select 1
-      from ${soapNotes}
-      where ${soapNotes.practiceId} = ${practiceId}
-        and ${soapNotes.patientId} = ${patientId}
-        and ${soapNotes.appointmentId} is not null
-    )
-    or exists (
-      select 1
-      from ${vitalSigns}
-      where ${vitalSigns.practiceId} = ${practiceId}
-        and ${vitalSigns.patientId} = ${patientId}
-        and ${vitalSigns.appointmentId} is not null
-    )
-  `;
 }
 
 function immutableMergeHistoryPredicate(

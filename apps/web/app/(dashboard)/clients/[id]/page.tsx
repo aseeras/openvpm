@@ -43,6 +43,10 @@ import {
   CallerDecisionBanner,
   canDecideCallerRole,
 } from "@/components/clients/caller-review";
+import {
+  canDeleteClientRole,
+  DeleteClientSection,
+} from "@/components/clients/delete-client";
 
 const speciesEmoji: Record<string, string> = PATIENT_SPECIES_EMOJI;
 
@@ -396,6 +400,14 @@ export default function ClientDetailPage() {
           />
         )}
       </div>
+
+      {canDeleteClientRole(session?.user?.role) ? (
+        <DeleteClientSection
+          clientId={client.id}
+          name={`${client.firstName} ${client.lastName}`}
+          petNames={client.patients.map((patient) => patient.name)}
+        />
+      ) : null}
     </div>
   );
 }
