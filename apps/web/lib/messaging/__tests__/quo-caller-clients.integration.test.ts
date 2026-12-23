@@ -227,6 +227,29 @@ describeWithPostgres("new callers become clients", () => {
       expect(flagged?.id).not.toBe(known!.id);
       expect(flagged?.notes).toContain("Possible duplicate of Sam Rivera");
 
+      // A caller whose client was removed ("Not using us") and who calls
+      // again comes back as a new caller to follow up, once per call.
+      await db
+        .update(clients)
+        .set({ deletedAt: new Date() })
+        .where(eq(clients.id, client.id));
+      const again = { ...call, callId: `${callId}6` };
+      expect((await syncQuoCallerToClients(again)).outcome).toBe("created");
+      expect((await syncQuoCallerToClients(again)).outcome).toBe(
+        "existing_client",
+      );
+      const returning = await db
+        .select({ id: clients.id, deletedAt: clients.deletedAt })
+        .from(clients)
+        .where(
+          and(
+            eq(clients.practiceId, practiceId),
+            eq(clients.externalId, `${callerPhone}#${callId}6`),
+          ),
+        );
+      expect(returning).toHaveLength(1);
+      expect(returning[0]!.deletedAt).toBeNull();
+
       // Without a name nothing is created.
       expect(
         (

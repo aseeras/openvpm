@@ -753,8 +753,10 @@ async function syncInTransaction(
     return { outcome: "existing_client", consent };
   }
 
-  // A client created from this number before (and since deleted by staff)
-  // is not created again.
+  // A caller whose earlier client was removed ("Not using us") and who calls
+  // again is a new lead to follow up, so they get a new client. That client
+  // is keyed by this call, so a repeated summary for the same call cannot
+  // create a second one.
   const [earlier] = await tx
     .select({ id: clients.id })
     .from(clients)
@@ -766,7 +768,7 @@ async function syncInTransaction(
       ),
     )
     .limit(1);
-  if (earlier) return { outcome: "already_created" };
+  const clientKey = earlier ? `${phone}#${call.callId}` : phone;
 
   const details = await getDetails();
   if (
@@ -840,7 +842,7 @@ async function syncInTransaction(
       preferredContactMethod: "phone",
       notes,
       externalSource: QUO_CALLER_CLIENT_SOURCE,
-      externalId: phone,
+      externalId: clientKey,
     })
     .onConflictDoNothing()
     .returning({ id: clients.id });
@@ -857,7 +859,7 @@ async function syncInTransaction(
       sex: details.petSex,
       dob: details.petDob,
       externalSource: QUO_CALLER_CLIENT_SOURCE,
-      externalId: `${phone}:pet`,
+      externalId: `${clientKey}:pet`,
     });
   }
 
