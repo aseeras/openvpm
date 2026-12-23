@@ -62,6 +62,12 @@ export type CallerDetails = {
   /** Estimated date of birth (YYYY-MM-DD) from the age the caller gave. */
   petDob: string | null;
   reason: string | null;
+  /**
+   * A different number the caller asked us to use, when they said the number
+   * they called from is not theirs. Not used for texts: consent covers only
+   * the number they called from.
+   */
+  otherPhone: string | null;
   /** true: agreed to texts, false: declined, null: not asked or unclear. */
   smsConsent: boolean | null;
   /** What the caller said when asked about texts, for the audit trail. */
@@ -285,6 +291,7 @@ export function callerDetailsFromFields(
     petSex: null,
     petDob: null,
     reason: null,
+    otherPhone: null,
     smsConsent: null,
     smsConsentAnswer: null,
   };
@@ -300,6 +307,14 @@ export function callerDetailsFromFields(
     if (isSmsConsentLabel(label)) {
       out.smsConsentAnswer ??= value.slice(0, 300);
       out.smsConsent ??= parseYesNo(value);
+      continue;
+    }
+    if (/\b(phone|number|callback|call back)\b/.test(label)) {
+      // "Is this your number?" A yes needs nothing; a different number is kept.
+      const digits = value.replace(/[^0-9]/g, "");
+      if (digits.length >= 10) {
+        out.otherPhone ??= normalizeE164(digits);
+      }
       continue;
     }
     if (/\be ?mail\b/.test(label)) {
@@ -561,6 +576,9 @@ export function describeNewCallerClient(opts: {
     details.address ? `Address: ${details.address}` : null,
     petLine(details) ? `Pet: ${petLine(details)}` : null,
     details.reason ? `Reason for calling: ${details.reason}` : null,
+    details.otherPhone && details.otherPhone !== opts.phone
+      ? `Number they asked us to use: ${formatPhone(details.otherPhone)} (they called from another phone)`
+      : null,
     `OK to text: ${consent}`,
     ...(opts.summary.length
       ? [
@@ -800,6 +818,9 @@ async function syncInTransaction(
   const notes = [
     `Needs review: created automatically from a phone call on ${callDate}. The AI phone agent took these details, so check the spelling.`,
     details.reason ? `Reason for calling: ${details.reason}` : null,
+    details.otherPhone && details.otherPhone !== phone
+      ? `Caller said the number they called from isn't theirs. Number they gave: ${formatPhone(details.otherPhone)}`
+      : null,
     possibleDuplicateName
       ? `Possible duplicate of ${possibleDuplicateName} (same email). Confirm it is the same person before adding this phone or pet to their record.`
       : null,
@@ -890,10 +911,23 @@ export async function syncQuoCallerToClients(
   const getDetails = async () => {
     if (details) return details;
     let parsed = callerDetailsFromFields(call.details);
+    // The phone agent asks only a few questions and lets the caller describe
+    // their pet in their own words, so the call summary is read for whatever
+    // the labelled answers left out (pet type, breed, sex, age, and so on).
     if (
-      !parsed.firstName ||
-      parsed.smsConsent === null ||
-      !(parsed.petName || parsed.email)
+      (
+        [
+          "firstName",
+          "lastName",
+          "petName",
+          "petSpecies",
+          "petBreed",
+          "petSex",
+          "petDob",
+          "reason",
+          "smsConsent",
+        ] as const
+      ).some((key) => parsed[key] === null)
     ) {
       parsed = merge(parsed, await callerDetailsFromSummary(call));
     }
