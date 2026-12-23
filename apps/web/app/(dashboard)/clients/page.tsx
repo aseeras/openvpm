@@ -15,6 +15,10 @@ import {
   CallersToReviewPanel,
   canDecideCallerRole,
 } from "@/components/clients/caller-review";
+import {
+  canDeleteClientRole,
+  DeletedClientsPanel,
+} from "@/components/clients/delete-client";
 
 function canManageClientsRole(role?: string | null): boolean {
   return (
@@ -212,6 +216,10 @@ export default function ClientsPage() {
           }
         />
       )}
+
+      {!hasSearch && canDeleteClientRole(session?.user?.role) ? (
+        <DeletedClientsPanel />
+      ) : null}
     </div>
   );
 }

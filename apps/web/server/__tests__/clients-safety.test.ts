@@ -950,9 +950,96 @@ describe("clients mutation safety", () => {
 
     await expect(callerWithDb(db).delete({ id: CLIENT_ID })).resolves.toEqual({
       success: true,
+      petsDeleted: 0,
     });
 
     expect(updateSet).toHaveBeenCalledWith({ deletedAt: expect.any(Date) });
+  });
+
+  it("deletes the client and their pets together when asked", async () => {
+    const { db, updateSet } = createDb({
+      selectResults: [
+        [{ id: CLIENT_ID }],
+        [{ id: PATIENT_ID, name: "Clark" }],
+        [{ exists: false }],
+        [],
+        [],
+        [],
+      ],
+      updatedRows: [{ id: CLIENT_ID }],
+    });
+
+    await expect(
+      callerWithDb(db).delete({ id: CLIENT_ID, includePets: true }),
+    ).resolves.toEqual({ success: true, petsDeleted: 1 });
+
+    expect(updateSet).toHaveBeenCalledTimes(2);
+    const [petSet, clientSet] = updateSet.mock.calls as unknown as Array<
+      [{ deletedAt: Date }]
+    >;
+    expect(petSet[0].deletedAt).toBeInstanceOf(Date);
+    // Same timestamp, so restore brings back exactly these pets.
+    expect(clientSet[0].deletedAt).toBe(petSet[0].deletedAt);
+  });
+
+  it("refuses to delete a client whose pet has visit or prescription records", async () => {
+    const { db, updateSet } = createDb({
+      selectResults: [
+        [{ id: CLIENT_ID }],
+        [{ id: PATIENT_ID, name: "Bear" }],
+        [{ exists: true }],
+      ],
+    });
+
+    await expect(
+      callerWithDb(db).delete({ id: CLIENT_ID, includePets: true }),
+    ).rejects.toMatchObject({
+      code: "PRECONDITION_FAILED",
+      message: expect.stringContaining("Bear has visit or prescription records"),
+    });
+
+    expect(updateSet).not.toHaveBeenCalled();
+  });
+
+  it("only lets admins delete, restore, or list deleted clients", async () => {
+    for (const role of ["veterinarian", "front_desk", "technician"]) {
+      const { db, updateSet } = createDb({ selectResults: [[{ id: CLIENT_ID }]] });
+      await expect(
+        callerWithDb(db, role).delete({ id: CLIENT_ID, includePets: true }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(
+        callerWithDb(db, role).restore({ id: CLIENT_ID }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(callerWithDb(db, role).listDeleted()).rejects.toMatchObject({
+        code: "FORBIDDEN",
+      });
+      expect(updateSet).not.toHaveBeenCalled();
+    }
+  });
+
+  it("restores a deleted client and the pets deleted with them", async () => {
+    const deletedAt = new Date("2026-12-23T13:00:00Z");
+    const { db, updateSet } = createDb({
+      selectResults: [[{ id: CLIENT_ID, deletedAt }]],
+      updatedRows: [{ id: CLIENT_ID }],
+    });
+
+    await expect(callerWithDb(db).restore({ id: CLIENT_ID })).resolves.toEqual({
+      id: CLIENT_ID,
+      petsRestored: 1,
+    });
+    expect(updateSet).toHaveBeenCalledTimes(2);
+    expect(updateSet).toHaveBeenNthCalledWith(1, { deletedAt: null });
+    expect(updateSet).toHaveBeenNthCalledWith(2, { deletedAt: null });
+  });
+
+  it("refuses to restore a client that is not deleted", async () => {
+    const { db, updateSet } = createDb({ selectResults: [[]] });
+
+    await expect(
+      callerWithDb(db).restore({ id: CLIENT_ID }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(updateSet).not.toHaveBeenCalled();
   });
 });
 
