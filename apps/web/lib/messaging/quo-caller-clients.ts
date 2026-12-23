@@ -678,85 +678,6 @@ async function applySpokenSmsConsentInTransaction(
   return "granted";
 }
 
-async function attachCallToExistingClientInTransaction(
-  tx: Database,
-  opts: {
-    practiceId: string;
-    locationId: string | null;
-    client: { id: string; phone: string | null };
-    phone: string;
-    call: QuoCallSummaryForClients;
-    details: CallerDetails;
-  },
-): Promise<"granted" | "revoked" | "unchanged"> {
-  const { practiceId, client, phone, call, details } = opts;
-  let clientPhone = client.phone;
-  if (!normalizeE164(clientPhone)) {
-    await tx
-      .update(clients)
-      .set({ phone: formatPhone(phone) })
-      .where(
-        and(eq(clients.id, client.id), eq(clients.practiceId, practiceId)),
-      );
-    clientPhone = phone;
-  }
-
-  if (details.petName) {
-    const [samePet] = await tx
-      .select({ id: patients.id })
-      .from(patients)
-      .where(
-        and(
-          eq(patients.practiceId, practiceId),
-          eq(patients.clientId, client.id),
-          isNull(patients.deletedAt),
-          sql`lower(${patients.name}) = ${details.petName.toLowerCase()}`,
-        ),
-      )
-      .limit(1);
-    if (!samePet) {
-      await tx
-        .insert(patients)
-        .values({
-          practiceId,
-          clientId: client.id,
-          name: details.petName,
-          species: (details.petSpecies ??
-            "other") as (typeof patients.$inferInsert)["species"],
-          breed: details.petBreed,
-          sex: details.petSex,
-          dob: details.petDob,
-          externalSource: QUO_CALLER_CLIENT_SOURCE,
-          externalId: `${call.callId}:pet`.slice(0, 160),
-        })
-        .onConflictDoNothing();
-    }
-  }
-
-  await tx
-    .update(communications)
-    .set({ clientId: client.id })
-    .where(
-      and(
-        eq(communications.practiceId, practiceId),
-        eq(communications.dedupeKey, `quo:summary:${call.callId}`),
-        isNull(communications.clientId),
-      ),
-    );
-
-  // Texting consent is only recorded for the number on the client's record.
-  if (normalizeE164(clientPhone) !== phone) return "unchanged";
-  return applySpokenSmsConsentInTransaction(tx, {
-    practiceId,
-    locationId: opts.locationId,
-    clientId: client.id,
-    phone,
-    callId: call.callId,
-    occurredAt: call.occurredAt,
-    details,
-  });
-}
-
 async function syncInTransaction(
   tx: Database,
   call: QuoCallSummaryForClients,
@@ -860,20 +781,12 @@ async function syncInTransaction(
         ),
       )
       .limit(2);
-    if (sameEmail.length === 1) {
-      // A known client calling from a number not on file: never a second
-      // client. Fill in what's missing on the existing record instead.
-      const consent = await attachCallToExistingClientInTransaction(tx, {
-        practiceId,
-        locationId,
-        client: sameEmail[0]!,
-        phone,
-        call,
-        details,
-      });
-      return { outcome: "existing_client", consent };
-    }
-    if (sameEmail.length > 1) {
+    // An email heard over the phone is not proof of who is calling: a
+    // misheard or mistyped address could match someone else. Putting this
+    // caller's number, pet or texting consent on that client's record could
+    // send their pet's details to a stranger, so the caller gets their own
+    // "Needs review" client and staff confirm the match before combining.
+    if (sameEmail.length > 0) {
       possibleDuplicateName = `${sameEmail[0]!.firstName} ${sameEmail[0]!.lastName}`;
     }
   }
@@ -888,7 +801,7 @@ async function syncInTransaction(
     `Needs review: created automatically from a phone call on ${callDate}. The AI phone agent took these details, so check the spelling.`,
     details.reason ? `Reason for calling: ${details.reason}` : null,
     possibleDuplicateName
-      ? `Possible duplicate of ${possibleDuplicateName} (same email).`
+      ? `Possible duplicate of ${possibleDuplicateName} (same email). Confirm it is the same person before adding this phone or pet to their record.`
       : null,
   ]
     .filter(Boolean)

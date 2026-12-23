@@ -173,8 +173,10 @@ describeWithPostgres("new callers become clients", () => {
       expect(after?.smsConsent).toBe(false);
       expect(sendEmail).toHaveBeenCalledTimes(1);
 
-      // A known client (same email) calling from a number not on file is
-      // not created again: the phone and the new pet go on their record.
+      // A caller who gives the email of an existing client, from a number
+      // not on file, is not merged into that client: the email may be
+      // misheard or someone else's. They get their own flagged client, and
+      // nothing is added to the existing record.
       const [known] = await db
         .insert(clients)
         .values({
@@ -200,22 +202,30 @@ describeWithPostgres("new callers become clients", () => {
             { name: "OK to text", value: "Yes" },
           ],
         }),
-      ).toEqual({ outcome: "existing_client", consent: "granted" });
-      const knownRows = await db
-        .select({ id: clients.id, phone: clients.phone })
+      ).toMatchObject({ outcome: "created" });
+      const [knownAfter] = await db
+        .select({ phone: clients.phone, smsConsent: clients.smsConsent })
+        .from(clients)
+        .where(eq(clients.id, known!.id));
+      expect(knownAfter?.phone ?? null).toBeNull();
+      expect(knownAfter?.smsConsent ?? false).toBe(false);
+      expect(
+        await db
+          .select({ id: patients.id })
+          .from(patients)
+          .where(eq(patients.clientId, known!.id)),
+      ).toEqual([]);
+      const [flagged] = await db
+        .select({ id: clients.id, notes: clients.notes })
         .from(clients)
         .where(
           and(
             eq(clients.practiceId, practiceId),
-            eq(clients.firstName, "Sam"),
+            eq(clients.externalId, "+16305550142"),
           ),
         );
-      expect(knownRows).toEqual([{ id: known!.id, phone: "(630) 555-0142" }]);
-      const knownPets = await db
-        .select({ name: patients.name, sex: patients.sex })
-        .from(patients)
-        .where(eq(patients.clientId, known!.id));
-      expect(knownPets).toEqual([{ name: "Pepper", sex: "male_neutered" }]);
+      expect(flagged?.id).not.toBe(known!.id);
+      expect(flagged?.notes).toContain("Possible duplicate of Sam Rivera");
 
       // Without a name nothing is created.
       expect(
