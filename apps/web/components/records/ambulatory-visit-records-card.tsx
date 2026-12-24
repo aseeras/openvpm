@@ -230,6 +230,7 @@ export function AmbulatoryVisitRecordsCard({
       herbalPrescriptionReady(
         prescription.medicationName,
         prescription.herbalConfirmed,
+        true,
       )) &&
     !createPrescription.isPending;
 
@@ -648,6 +649,7 @@ export function AmbulatoryVisitRecordsCard({
                   onConfirmChange={(confirmed) =>
                     updatePrescription("herbalConfirmed", confirmed)
                   }
+                  onVisit
                 />
               ) : (
                 <p className="text-xs text-muted-foreground">
