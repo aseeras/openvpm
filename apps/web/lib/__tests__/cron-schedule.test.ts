@@ -27,6 +27,7 @@ describe("Vercel cron schedule", () => {
         "/api/cron/prescription-expiry",
         "/api/cron/morning-briefing",
         "/api/cron/visit-follow-ups",
+        "/api/cron/quo-contacts",
       ]),
     );
 
