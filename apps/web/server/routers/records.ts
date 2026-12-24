@@ -2875,6 +2875,7 @@ export const recordsRouter = createRouter({
           const herbal = checkHerbalPrescription({
             medicationName: input.medicationName,
             herbalConfirmed: input.herbalConfirmed,
+            onVisit: Boolean(input.appointmentId),
           });
           if (!herbal.ok) {
             throw new TRPCError({

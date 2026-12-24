@@ -166,7 +166,7 @@ export default function PetDetailPage() {
     { key: "vaccinations", label: "Vaccinations", count: data.vaccinations.length },
     {
       key: "prescriptions",
-      label: data.practice.herbalPrescriptionsOnly ? "Herbal formulas" : "Prescriptions",
+      label: data.practice.herbalPrescriptionsOnly ? "Herbs and treatments" : "Prescriptions",
       count: data.prescriptions.length,
     },
     { key: "weights", label: "Weight History", count: data.weights.length },
@@ -337,7 +337,7 @@ export default function PetDetailPage() {
                     {visit.medications.length > 0 && (
                       <div>
                         <dt className="font-medium text-gray-900">
-                          {data.practice.herbalPrescriptionsOnly ? "Herbal formulas" : "Medications"}
+                          {data.practice.herbalPrescriptionsOnly ? "Herbs and treatments" : "Medications"}
                         </dt>
                         <dd>
                           <ul className="space-y-1 text-gray-700">
