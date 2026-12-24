@@ -7,7 +7,7 @@ import {
   HERBAL_FORMULA_SUGGESTIONS,
   HERBAL_ONLY_NOTICE,
   checkHerbalPrescription,
-  findDrugName,
+  findVisitInjectable,
   isKnownHerbalFormula,
 } from "@/lib/records/herbal-prescriptions";
 
@@ -27,8 +27,10 @@ export function HerbalFormulaDatalist() {
 export function herbalPrescriptionReady(
   medicationName: string,
   herbalConfirmed: boolean,
+  onVisit = false,
 ): boolean {
-  return checkHerbalPrescription({ medicationName, herbalConfirmed }).ok;
+  return checkHerbalPrescription({ medicationName, herbalConfirmed, onVisit })
+    .ok;
 }
 
 /**
@@ -40,13 +42,20 @@ export function HerbalPrescriptionGuard({
   medicationName,
   herbalConfirmed,
   onConfirmChange,
+  onVisit = false,
 }: {
   medicationName: string;
   herbalConfirmed: boolean;
   onConfirmChange: (confirmed: boolean) => void;
+  /** True when this entry is recorded on a visit. */
+  onVisit?: boolean;
 }) {
   const name = medicationName.trim();
-  const drug = name ? findDrugName(name) : null;
+  const check = name
+    ? checkHerbalPrescription({ medicationName: name, herbalConfirmed, onVisit })
+    : null;
+  const injectable = name ? findVisitInjectable(name) : null;
+  const drug = check && !check.ok && check.reason === "drug" ? check.drug : null;
   const known = name ? isKnownHerbalFormula(name) : false;
 
   return (
@@ -63,6 +72,20 @@ export function HerbalPrescriptionGuard({
           &quot;{drug}&quot; looks like a drug. Only herbal formulas and
           supplements can be prescribed here.
         </p>
+      ) : injectable ? (
+        onVisit ? (
+          <p className="text-xs text-emerald-800">
+            {injectable} can be recorded as given during this visit.
+          </p>
+        ) : (
+          <p
+            role="alert"
+            className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+          >
+            {injectable} can only be recorded on a visit, as given during
+            that visit.
+          </p>
+        )
       ) : known ? (
         <p className="text-xs text-emerald-800">
           Recognized herbal formula.

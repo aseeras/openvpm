@@ -3,6 +3,7 @@ import {
   HERBAL_FORMULA_SUGGESTIONS,
   checkHerbalPrescription,
   findDrugName,
+  findVisitInjectable,
   isKnownHerbalFormula,
 } from "@/lib/records/herbal-prescriptions";
 
@@ -60,5 +61,45 @@ describe("herbal-only prescriptions", () => {
     expect(findDrugName("Liu Wei Di Huang Wan")).toBeNull();
     expect(findDrugName("Si Wu Tang")).toBeNull();
     expect(findDrugName("Bromelain")).toBeNull();
+  });
+});
+
+describe("visit injectables in herbal-only mode", () => {
+  it("recognizes vitamin B12 and Adequan spellings", () => {
+    for (const name of ["Vitamin B12 1000 mcg/mL", "B-12", "cyanocobalamin", "Vit B12 aquapuncture"]) {
+      expect(findVisitInjectable(name), name).toBe("Vitamin B12");
+    }
+    for (const name of ["Adequan Canine 100 mg/mL", "polysulfated glycosaminoglycan", "PSGAG"]) {
+      expect(findVisitInjectable(name), name).toBe("Adequan");
+    }
+    expect(findVisitInjectable("Du Huo Ji Sheng Tang")).toBeNull();
+  });
+
+  it("allows B12 and Adequan on a visit without the herbal confirmation", () => {
+    expect(
+      checkHerbalPrescription({ medicationName: "Vitamin B12", herbalConfirmed: false, onVisit: true }),
+    ).toEqual({ ok: true, visitInjectable: "Vitamin B12" });
+    expect(
+      checkHerbalPrescription({ medicationName: "Adequan Canine", herbalConfirmed: false, onVisit: true }),
+    ).toEqual({ ok: true, visitInjectable: "Adequan" });
+  });
+
+  it("refuses B12 and Adequan outside a visit", () => {
+    const result = checkHerbalPrescription({ medicationName: "Adequan", herbalConfirmed: true });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reason).toBe("visit-only");
+  });
+
+  it("still refuses other drugs written next to them", () => {
+    const result = checkHerbalPrescription({
+      medicationName: "Adequan and carprofen",
+      herbalConfirmed: true,
+      onVisit: true,
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok && result.reason === "drug") expect(result.drug).toBe("carprofen");
+    expect(
+      checkHerbalPrescription({ medicationName: "Tramadol", herbalConfirmed: true, onVisit: true }).ok,
+    ).toBe(false);
   });
 });

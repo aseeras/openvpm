@@ -1243,7 +1243,8 @@ function RecordsPageContent() {
     (!herbalPrescriptionsOnly ||
       herbalPrescriptionReady(
         prescriptionForm.medicationName,
-        prescriptionForm.herbalConfirmed
+        prescriptionForm.herbalConfirmed,
+        Boolean(linkedAppointmentId)
       )) &&
     !createPrescription.isPending;
 
@@ -2363,6 +2364,7 @@ function RecordsPageContent() {
                         <HerbalPrescriptionGuard
                           medicationName={prescriptionForm.medicationName}
                           herbalConfirmed={prescriptionForm.herbalConfirmed}
+                          onVisit={Boolean(linkedAppointmentId)}
                           onConfirmChange={(confirmed) =>
                             setPrescriptionForm((current) => ({
                               ...current,
