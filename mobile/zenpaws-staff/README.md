@@ -76,6 +76,9 @@ What the native layer adds (`ios/App/App/StaffBridgeViewController.swift`):
   30 minutes and whenever the watch app loads it. The watch app and the
   complication share the sign-in and the last schedule through a Keychain
   group (`$(AppIdentifierPrefix)com.zenpawsdvm.staff.watch`).
+  Two more complications go with it: **Visits today** (done out of today's
+  total, as a ring or bar) and **Ask ZenPaws** (one tap opens the assistant,
+  through the `zenpawswatch://ask` link).
 - **Offline:** `www/offline.html` is shown when the system cannot be reached.
 - **Builds:** `.github/workflows/zenpaws-staff-ios-testflight.yml` archives
   the app on a GitHub macOS runner and uploads it to TestFlight whenever this
