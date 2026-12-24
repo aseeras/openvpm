@@ -63,6 +63,7 @@ import {
 import { COMMUNICATION_CONTENT_MAX_LENGTH } from "@/lib/communications/policy";
 import { checkInIsOpen, checkInPath } from "@/lib/check-in/link";
 import { appointmentRequestMessage } from "@/lib/booking/request-message";
+import { bookingPausedMessage } from "@/lib/booking/paused";
 import { latestAssignedToForClient } from "@/lib/communications/assignment";
 import { queueInboxAlert } from "@/lib/communications/inbox-alert";
 import { stripeConfigured } from "@/lib/stripe-config";
@@ -1369,6 +1370,20 @@ export const portalRouter = createRouter({
       });
     }),
 
+  /** The clinic's "requests paused" message, or null when requests are open. */
+  getBookingPause: portalProcedure
+    .input(z.object({ token: portalTokenCompatibilityInput }))
+    .query(async ({ ctx }) => {
+      await assertPortalIpRateLimit(ctx.ip, {
+        keyPrefix: "portal-read",
+        ...PORTAL_READ_IP_RATE_LIMIT,
+      });
+      await assertPortalReadRateLimit(ctx.portalSessionId);
+      const client = await getClientForPortalSession(ctx.db, ctx.portalClient);
+      const message = await bookingPausedMessage(ctx.db, client.practiceId);
+      return message ? { message } : null;
+    }),
+
   /** Appointment types a client can choose from when booking. */
   getAppointmentTypes: portalProcedure
     .input(z.object({ token: portalTokenCompatibilityInput }))
@@ -1542,6 +1557,10 @@ export const portalRouter = createRouter({
 
       const client = await getClientForPortalSession(ctx.db, ctx.portalClient);
       await assertPortalWriteAccess(ctx.db, client.practiceId, "booking");
+      const pausedMessage = await bookingPausedMessage(ctx.db, client.practiceId);
+      if (pausedMessage) {
+        throw new TRPCError({ code: "PRECONDITION_FAILED", message: pausedMessage });
+      }
       const { timezone, teleAdviceTypeIds, teleAdviceLabel } =
         await practiceTimeZoneAndTeleAdviceTypes(ctx.db, client.practiceId);
 
