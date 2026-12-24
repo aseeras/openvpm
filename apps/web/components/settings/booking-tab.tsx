@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { BookingIntakeSettings } from "@/components/settings/booking-intake-settings";
 import { toast } from "sonner";
 import {
+  BOOKING_PAUSED_MESSAGE_MAX_LENGTH,
   DEFAULT_BOOKING_PAGE_CONFIG,
   isValidBookingSlug,
   BOOKING_SLUG_MAX_LENGTH,
@@ -488,6 +489,31 @@ export function BookingTab() {
             </span>
           </span>
         </label>
+        <div>
+          <label
+            htmlFor="booking-paused-message"
+            className="block text-sm font-medium text-gray-700 mb-1.5"
+          >
+            Message while requests are off{" "}
+            <span className="text-gray-400 font-normal">(optional)</span>
+          </label>
+          <textarea
+            id="booking-paused-message"
+            value={config.pausedMessage}
+            onChange={(e) =>
+              setConfig((c) => ({ ...c, pausedMessage: e.target.value }))
+            }
+            rows={2}
+            maxLength={BOOKING_PAUSED_MESSAGE_MAX_LENGTH}
+            placeholder="For example: We open in March. Requests open then."
+            className={`${inputClass} resize-none`}
+          />
+          <p className="mt-1 text-xs text-gray-500">
+            While the page is not published, visitors see this message instead
+            of the form, and portal clients can&apos;t send requests. Leave it
+            empty to keep portal requests open.
+          </p>
+        </div>
         <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
           Requests are never confirmed automatically. Your team reviews the
           requested time, assigns a doctor and room as needed, and confirms it
