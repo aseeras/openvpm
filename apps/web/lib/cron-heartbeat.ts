@@ -21,6 +21,7 @@ export const CRON_HEARTBEAT_JOBS = [
   "sms-provider-events",
   "morning-briefing",
   "visit-follow-ups",
+  "quo-contacts",
 ] as const;
 
 export type CronHeartbeatJob = (typeof CRON_HEARTBEAT_JOBS)[number];

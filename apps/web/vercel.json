@@ -67,6 +67,10 @@
       "schedule": "20 * * * *"
     },
     {
+      "path": "/api/cron/quo-contacts",
+      "schedule": "40 8 * * *"
+    },
+    {
       "path": "/api/cron/morning-briefing",
       "schedule": "5 * * * *"
     },

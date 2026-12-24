@@ -53,7 +53,13 @@ install_job morning-briefing '*-*-* *:05:00'
 # Messaging > Visit follow-ups, and only sends 10 AM to 7 PM clinic time.
 install_job visit-follow-ups '*-*-* *:20:00'
 
+# Quo contacts: once a day at 3:40 AM server time; copies clients into Quo
+# so the call flow can greet returning clients. Does nothing until turned on
+# with enable-quo-contacts.sh.
+install_job quo-contacts '*-*-* 03:40:00'
+
 systemctl daemon-reload
 systemctl enable --now zenpaws-cron-morning-briefing.timer >/dev/null
 systemctl enable --now zenpaws-cron-visit-follow-ups.timer >/dev/null
-echo "scheduled jobs: morning-briefing (hourly at :05), visit-follow-ups (hourly at :20)"
+systemctl enable --now zenpaws-cron-quo-contacts.timer >/dev/null
+echo "scheduled jobs: morning-briefing (hourly at :05), visit-follow-ups (hourly at :20), quo-contacts (daily at 03:40)"
