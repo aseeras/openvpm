@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useState } from "react";
 import Link from "next/link";
-import { AlertCircle } from "lucide-react";
+import { AlertCircle, CalendarClock } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { EmptyState } from "@/components/common/empty-state";
 import {
@@ -27,6 +27,7 @@ export default function BookAppointmentPage() {
 
   const client = trpc.portal.getClient.useQuery({});
   const types = trpc.portal.getAppointmentTypes.useQuery({});
+  const pause = trpc.portal.getBookingPause.useQuery({});
   const request = trpc.portal.requestAppointment.useMutation();
 
   const [patientId, setPatientId] = useState("");
@@ -103,6 +104,27 @@ export default function BookAppointmentPage() {
           icon={AlertCircle}
           title="Unable to load booking form"
           description="This portal link is invalid or has expired. Please contact your veterinary clinic for a new link."
+        />
+      </div>
+    );
+  }
+
+  if (pause.isLoading) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+      </div>
+    );
+  }
+
+  if (pause.data) {
+    return (
+      <div className="max-w-xl">
+        <EmptyState
+          className="py-12"
+          icon={CalendarClock}
+          title="Appointment requests are paused"
+          description={pause.data.message}
         />
       </div>
     );

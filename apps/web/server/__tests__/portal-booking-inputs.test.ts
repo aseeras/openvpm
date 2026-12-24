@@ -16,6 +16,11 @@ const mocks = vi.hoisted(() => ({
       windows: Array<{ start: Date; end: Date }>;
     }> => ({ configured: false, windows: [] })
   ),
+  bookingPausedMessage: vi.fn(async (): Promise<string | null> => null),
+}));
+
+vi.mock("@/lib/booking/paused", () => ({
+  bookingPausedMessage: mocks.bookingPausedMessage,
 }));
 
 vi.mock("@/lib/rate-limit", () => ({
@@ -975,6 +980,33 @@ describe("portal booking input validation", () => {
       code: "NOT_FOUND",
       message: "Appointment type not found",
     });
+    expect(insert).not.toHaveBeenCalled();
+  });
+
+  it("refuses portal requests while the clinic has paused requests", async () => {
+    mocks.bookingPausedMessage.mockResolvedValueOnce("We open in March.");
+    const { db, insert } = createDb({
+      selectResults: [
+        [{ id: CLIENT_ID, practiceId: PRACTICE_ID }],
+        ACTIVE_PRACTICE,
+        ACTIVE_PRACTICE,
+      ],
+    });
+
+    await expect(
+      callerWithDb(db).requestAppointment({
+        token: TOKEN,
+        patientId: PATIENT_ID,
+        typeId: TYPE_ID,
+        preferredDate: "2026-07-01",
+        preferredTime: "09:00",
+        reason: "Wellness visit",
+      })
+    ).rejects.toMatchObject({
+      code: "PRECONDITION_FAILED",
+      message: "We open in March.",
+    });
+    expect(mocks.bookingPausedMessage).toHaveBeenCalledWith(db, PRACTICE_ID);
     expect(insert).not.toHaveBeenCalled();
   });
 });

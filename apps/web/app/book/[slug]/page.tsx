@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useId, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
-import { AlertCircle, CalendarX2 } from "lucide-react";
+import { AlertCircle, CalendarClock, CalendarX2 } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { EmptyState } from "@/components/common/empty-state";
 import { PrevisitIntakeFields } from "@/components/booking/previsit-intake-fields";
@@ -86,6 +86,12 @@ export default function PublicBookingPage() {
   const ownerStateFieldId = `${formId}-owner-state`;
 
   const page = trpc.booking.getPage.useQuery({ slug }, { enabled: !!slug });
+  // Only asked when the form isn't available: the clinic may have paused
+  // requests with a message such as when they open.
+  const paused = trpc.booking.getPausedNotice.useQuery(
+    { slug },
+    { enabled: !!slug && Boolean(page.error) },
+  );
   const book = trpc.booking.book.useMutation();
 
   const [typeId, setTypeId] = useState("");
@@ -147,6 +153,49 @@ export default function PublicBookingPage() {
     return (
       <div className="flex items-center justify-center py-24">
         <div className="h-8 w-8 animate-spin rounded-full border-4 border-teal-600 border-t-transparent" />
+      </div>
+    );
+  }
+
+  if (page.error && paused.isLoading) {
+    return (
+      <div className="flex items-center justify-center py-24">
+        <div className="h-8 w-8 animate-spin rounded-full border-4 border-teal-600 border-t-transparent" />
+      </div>
+    );
+  }
+
+  if (page.error && paused.data) {
+    const notice = paused.data;
+    return (
+      <div className="mx-auto max-w-lg py-12 text-center">
+        {notice.practice.logoUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={notice.practice.logoUrl}
+            alt=""
+            className="mx-auto mb-4 h-16 w-16 rounded-xl object-contain"
+          />
+        ) : (
+          <CalendarClock
+            className="mx-auto mb-4 h-10 w-10"
+            style={{ color: notice.accentColor }}
+            aria-hidden="true"
+          />
+        )}
+        <h1 className="text-xl font-semibold text-gray-900">
+          {notice.practice.name}
+        </h1>
+        <p className="mt-3 whitespace-pre-line text-base text-gray-700">
+          {notice.message}
+        </p>
+        <p className="mt-4 text-sm text-gray-500">
+          Questions?{" "}
+          <ContactClinic
+            phone={notice.practice.phone}
+            email={notice.practice.email}
+          />
+        </p>
       </div>
     );
   }

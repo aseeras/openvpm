@@ -23,6 +23,7 @@ export const BOOKING_SLUG_MAX_LENGTH = 64;
 export const BOOKING_SLUG_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 export const BOOKING_REASON_MAX_LENGTH = 1000;
 export const BOOKING_WELCOME_MAX_LENGTH = 500;
+export const BOOKING_PAUSED_MESSAGE_MAX_LENGTH = 500;
 
 /** Slugs that collide with app routes or invite abuse. */
 export const RESERVED_BOOKING_SLUGS = new Set([
@@ -185,6 +186,17 @@ const configReadSchema = z.object({
    * Values are deduplicated into stable catalog order.
    */
   intakeFieldKeys: intakeFieldKeysReadSchema,
+  /**
+   * Shown in place of the request form while the page is unpublished (for
+   * example "We open in March"). Also pauses portal appointment requests.
+   * Empty means the page and portal behave as usual.
+   */
+  pausedMessage: z
+    .string()
+    .trim()
+    .max(BOOKING_PAUSED_MESSAGE_MAX_LENGTH)
+    .catch("")
+    .default(""),
   /** Hex accent for the public page, e.g. "#0d9488". */
   accentColor: z
     .string()
@@ -219,6 +231,11 @@ const configWriteSchema = z
       .default(BOOKING_WINDOW_DEFAULT_DAYS),
     welcomeText: z.string().trim().max(BOOKING_WELCOME_MAX_LENGTH).default(""),
     intakeFieldKeys: intakeFieldKeysWriteSchema,
+    pausedMessage: z
+      .string()
+      .trim()
+      .max(BOOKING_PAUSED_MESSAGE_MAX_LENGTH)
+      .default(""),
     accentColor: z
       .string()
       .regex(/^#[0-9a-fA-F]{6}$/)
@@ -237,6 +254,7 @@ export const DEFAULT_BOOKING_PAGE_CONFIG: BookingPageConfig = {
   bookingWindowDays: BOOKING_WINDOW_DEFAULT_DAYS,
   welcomeText: "",
   intakeFieldKeys: DEFAULT_PREVISIT_INTAKE_FIELD_KEYS,
+  pausedMessage: "",
   accentColor: "#0d9488",
 };
 

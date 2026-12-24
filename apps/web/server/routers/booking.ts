@@ -2,6 +2,7 @@ import { z } from "zod";
 import { eq, and, isNull, sql, not, inArray, lt, gt, asc } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { appointmentRequestMessage } from "@/lib/booking/request-message";
+import { pausedBookingPageBySlug } from "@/lib/booking/paused";
 import {
   createRouter,
   publicProcedure,
@@ -334,6 +335,22 @@ export const bookingRouter = createRouter({
   // ---------------------------------------------------------------------
   // Public (no auth): everything below is reachable from /book/[slug].
   // ---------------------------------------------------------------------
+
+  /**
+   * The practice's "requests paused" notice for an unpublished page, or null.
+   * Lets the public page explain when requests open instead of showing a
+   * generic "not available" message.
+   */
+  getPausedNotice: publicProcedure
+    .input(z.object({ slug: bookingSlugInput }))
+    .query(async ({ ctx, input }) => {
+      await assertBookingIpRateLimit(
+        ctx.ip,
+        "booking-page",
+        PAGE_READ_IP_RATE_LIMIT,
+      );
+      return pausedBookingPageBySlug(ctx.db, input.slug);
+    }),
 
   getPage: publicProcedure
     .input(z.object({ slug: bookingSlugInput }))
